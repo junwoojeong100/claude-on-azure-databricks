@@ -2,11 +2,16 @@ import ast
 import html
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
+import threading
 import unittest
 from html.parser import HTMLParser
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -252,7 +257,7 @@ class GuidePagesTests(unittest.TestCase):
 
     def test_scale_guide_server_config_is_pinned_and_keeps_secrets_in_the_environment(self) -> None:
         yaml_blocks = [code for language, code in scale_code_blocks() if language == "yaml"]
-        config = next(code for code in yaml_blocks if "general_settings:" in code)
+        config = next(code for code in yaml_blocks if "coordination_redis:" in code)
         for required in (
             "master_key: os.environ/LITELLM_MASTER_KEY",
             "database_url: os.environ/DATABASE_URL",
@@ -293,6 +298,96 @@ class GuidePagesTests(unittest.TestCase):
         script = next(code for language, code in scale_code_blocks() if language == "python")
         self.assertIn("os.O_EXCL", script)
         self.assertIn("0o600", script)
+
+    def test_scale_guide_covers_connecting_to_an_existing_litellm_server(self) -> None:
+        text = scale_text()
+        ids = parse(SCALE).ids
+        for anchor in (
+            "existing",
+            "existing-check",
+            "existing-config",
+            "existing-connect",
+            "existing-keys",
+            "existing-yaml",
+            "existing-rollback",
+        ):
+            with self.subTest(anchor=anchor):
+                self.assertIn(anchor, ids)
+        self.assertLess(text.index('id="s0"'), text.index('id="existing"'))
+        self.assertLess(text.index('id="existing"'), text.index('id="s1"'))
+        self.assertIn('href="#existing"', text[text.index('class="toc"') : text.index("<main")])
+        self.assertIn('href="#existing"', scale_section('id="s0-start"', 'id="s0-scope"'))
+        for step, following in (("s3", "s4"), ("s4", "s5")):
+            with self.subTest(skipped_step=step):
+                self.assertIn(
+                    'href="#existing', scale_section(f'id="{step}"', f'id="{following}"')
+                )
+        existing = scale_section('id="existing"', 'id="s1"')
+        self.assertIn("assets/img/ui-lite-advanced.webp", scale_section('id="s5"', 'id="s6"'))
+        for required in (
+            "store_model_in_db: true",
+            "LITELLM_KEY_DEFAULTS",
+            '{"num_retries": 0}',
+            "/model/delete",
+            "/credentials/databricks-claude",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, existing)
+
+    def test_scale_guide_key_script_applies_key_defaults_from_the_environment(self) -> None:
+        script = next(code for language, code in scale_code_blocks() if language == "python")
+        requests: list[dict] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                body = json.dumps({"key": "stub-key"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+        def issue(defaults: dict | None) -> dict:
+            with tempfile.TemporaryDirectory() as directory:
+                (Path(directory) / "issue_keys.py").write_text(script, encoding="utf-8")
+                (Path(directory) / "developers.csv").write_text(
+                    "email,team\nhong@contoso.com,platform\n", encoding="utf-8"
+                )
+                env = {
+                    **os.environ,
+                    "NO_PROXY": "127.0.0.1",
+                    "LITELLM_BASE_URL": f"http://127.0.0.1:{server.server_port}",
+                    "LITELLM_ADMIN_KEY": "admin",
+                }
+                env.pop("LITELLM_KEY_DEFAULTS", None)
+                if defaults is not None:
+                    env["LITELLM_KEY_DEFAULTS"] = json.dumps(defaults)
+                result = subprocess.run(
+                    [sys.executable, "issue_keys.py", "developers.csv", "issued.csv"],
+                    cwd=directory,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+            return requests[-1]
+
+        sent = issue({"models": ["databricks-claude-haiku-5-5"], "max_budget": 200})
+        self.assertEqual(sent["models"], ["databricks-claude-haiku-5-5"])
+        self.assertEqual(sent["max_budget"], 200)
+        self.assertEqual(sent["key_alias"], "dev-hong@contoso.com")
+        sent = issue(None)
+        self.assertNotIn("models", sent)
+        self.assertEqual(sent["user_id"], "hong@contoso.com")
 
     def test_local_references_and_anchors_resolve(self) -> None:
         checked = 0
