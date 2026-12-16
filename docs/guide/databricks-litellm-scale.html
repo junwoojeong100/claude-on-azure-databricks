@@ -1,0 +1,882 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code 500명+ → LiteLLM VM → Azure Databricks 연결 실습</title>
+<meta name="description" content="별도 VM의 LiteLLM 한 곳에서 Databricks credential·모델·사용자 key·한도를 관리합니다. 모델 연결은 LiteLLM Admin UI에서 하고, 개발자 PC에는 주소와 개인 key만 배포합니다.">
+<meta name="theme-color" content="#0f1a38">
+<meta property="og:type" content="article">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:site_name" content="Claude Code × Azure Databricks 실습 가이드">
+<meta property="og:title" content="Claude Code 500명+ → LiteLLM VM → Azure Databricks 연결 실습">
+<meta property="og:description" content="별도 VM의 LiteLLM 한 곳에서 Databricks credential·모델·사용자 key·한도를 관리합니다. 모델 연결은 LiteLLM Admin UI에서 하고, 개발자 PC에는 주소와 개인 key만 배포합니다.">
+<meta property="og:image" content="https://junwoojeong100.github.io/claude-on-azure-databricks/assets/img/og-scale.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8F%A2%3C/text%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f5f7fb; --panel:#ffffff; --text:#172033; --muted:#566079; --line:#e2e7f0; --soft:#f0f3fa;
+  --brand:#2563eb; --brand2:#7c3aed; --accent:#ff5a36;
+  --ok:#157f43; --okbg:#ecfaf1; --warn:#9a5b00; --warnbg:#fff8e6; --info:#1d4ed8; --infobg:#eef4ff; --err:#b42318; --errbg:#fef1f0; --tip:#6d28d9; --tipbg:#f5f0ff;
+  --codebg:#0d1117; --codefg:#d7dde8; --radius:16px; --shadow:0 1px 2px rgba(15,23,42,.05),0 10px 30px rgba(15,23,42,.06);
+  --font:"Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"D2Coding",monospace;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0b1020; --panel:#121a30; --text:#e7ecf7; --muted:#9aa7c2; --line:#25314d; --soft:#18223c;
+  --okbg:#0f2a1d; --warnbg:#2c2210; --infobg:#10233f; --errbg:#2d1416; --tipbg:#221a3a; --ok:#59d38a; --warn:#f2b44d; --info:#7db0ff; --err:#ff8a80; --tip:#c4a5ff;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);
+}}
+*{box-sizing:border-box} html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.75 var(--font);-webkit-font-smoothing:antialiased}
+a{color:var(--brand)} code{font-family:var(--mono);font-size:.88em;background:var(--soft);padding:.12em .4em;border-radius:6px;border:1px solid var(--line)}
+strong{font-weight:700}
+p,li,td,th,.lead,h1,h2,h3,.ct,figcaption,summary,.sub,.cap{word-break:keep-all;overflow-wrap:break-word}
+code{overflow-wrap:anywhere}
+.progress{position:fixed;left:0;top:0;height:3px;width:0;background:linear-gradient(90deg,var(--brand),var(--brand2));z-index:50}
+.hero{background:radial-gradient(900px 380px at 12% -20%,#3b6cf0 0,transparent 60%),radial-gradient(700px 360px at 100% 0,#8b5cf6 0,transparent 55%),#0f1a38;color:#fff;padding:44px 24px 40px}
+.hero-in{max-width:1240px;margin:0 auto}
+.eyebrow{display:inline-flex;gap:8px;align-items:center;font-weight:700;letter-spacing:.02em;font-size:13px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);padding:5px 12px;border-radius:99px}
+.hero h1{font-size:clamp(28px,4.2vw,44px);line-height:1.2;margin:16px 0 10px;letter-spacing:-.02em}
+.hero .sub{font-size:clamp(16px,2vw,19px);color:#dbe4ff;max-width:820px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0 0}
+.chip{font-size:13px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);padding:4px 12px;border-radius:99px;color:#eaf0ff}
+.diagram{margin:26px 0 0;background:var(--panel);color:var(--text);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
+.diagram svg{display:block;width:100%;height:auto}
+.diagram .cap{margin:8px 4px 0;color:var(--muted);font-size:14px}
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:34px;max-width:1240px;margin:0 auto;padding:26px 24px 80px}
+.toc{position:sticky;top:18px;align-self:start;max-height:calc(100vh - 36px);overflow:auto;padding-right:6px}
+.toc-t{font-size:12px;font-weight:800;letter-spacing:.08em;color:var(--muted);margin:2px 0 10px;text-transform:uppercase}
+.toc a{display:flex;gap:10px;align-items:baseline;padding:8px 10px;border-radius:10px;color:var(--text);text-decoration:none;font-size:14.5px;line-height:1.4;border:1px solid transparent}
+.toc a .n{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--soft);color:var(--muted)}
+.toc a:hover{background:var(--soft)} .toc a.on{background:var(--panel);border-color:var(--line);box-shadow:var(--shadow);font-weight:700}
+.toc a.on .n{background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff}
+.toc .sep{height:1px;background:var(--line);margin:10px 4px}
+main{min-width:0}
+.hint{margin:6px 2px 0;color:var(--muted);font-size:14px}
+.overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:2px 0 8px}
+.ov{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 14px 12px;text-decoration:none;color:var(--text);box-shadow:var(--shadow);display:block}
+.ov b{display:block;font-size:15px} .ov span{display:block;font-size:13px;color:var(--muted);margin-top:2px;line-height:1.45}
+.ov .k{font-size:12px;font-weight:800;color:var(--brand);letter-spacing:.04em}
+.ov:hover{border-color:var(--brand)}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:28px 30px;margin:26px 0}
+.step-head{display:flex;gap:16px;align-items:flex-start;margin-bottom:6px}
+.num{flex:none;min-width:40px;height:40px;padding:0 6px;border-radius:20px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;display:grid;place-items:center;font-weight:800;font-size:16px;margin-top:2px}
+.step h2{margin:0;font-size:clamp(21px,2.6vw,26px);line-height:1.3;letter-spacing:-.01em}
+.lead{margin:4px 0 0;color:var(--muted);font-size:16.5px}
+.step h3{font-size:18px;margin:30px 0 8px;padding-top:6px;border-top:1px dashed var(--line)}
+.step h3:first-of-type{border-top:0;margin-top:20px}
+.badge-ok{font-size:12px;font-weight:700;color:var(--ok);background:var(--okbg);border:1px solid var(--ok);padding:1px 9px;border-radius:99px;margin-left:10px;vertical-align:middle;white-space:nowrap}
+.code{margin:14px 0;border-radius:12px;overflow:hidden;background:var(--codebg);border:1px solid #1f2a44}
+.code-head{display:flex;justify-content:space-between;align-items:center;padding:6px 10px 6px 14px;background:#161d30;color:#8fa0c4;font-size:12px;font-family:var(--mono)}
+.copy{font:600 12px var(--font);color:#c8d3ee;background:#232d47;border:1px solid #2f3b5c;border-radius:8px;padding:4px 10px;cursor:pointer}
+.copy:hover{background:#2c3858} .copy.ok{color:#7ee2a8;border-color:#2f6b4c}
+.code pre{margin:0;padding:14px 16px;overflow:auto;color:var(--codefg);font:13.5px/1.65 var(--mono);tab-size:2}
+.code .c{color:#7d8aa8}
+.code pre code{background:none;border:0;padding:0;border-radius:0;font-size:inherit;color:inherit;white-space:pre}
+.tabs{margin:14px 0}
+.tablist{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);margin-bottom:12px}
+.tablist button{font:600 14px var(--font);background:none;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:9px 14px;cursor:pointer;border-radius:8px 8px 0 0}
+.tablist button[aria-selected=true]{color:var(--brand);border-bottom-color:var(--brand)} .tablist button:hover{background:var(--soft)}
+.tabpanel[hidden]{display:none}
+.media{margin:18px 0}
+.media img,.media video{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line);background:#0d1117}
+.vwrap{border-radius:12px;overflow:hidden;background:#0d1117}
+.media figcaption{margin-top:8px;color:var(--muted);font-size:14.5px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tag{font-size:12px;font-weight:700;background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:1px 9px;color:var(--text);white-space:nowrap}
+.tag.play{background:#fff1ee;border-color:#ffc9bd;color:#c2300f} @media (prefers-color-scheme:dark){.tag.play{background:#33191a;border-color:#6b2c2c;color:#ff9f8a}}
+.dur{margin-left:auto;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.zoom{cursor:zoom-in;display:block}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px} .grid2 .media{margin:10px 0}
+.callout{display:flex;gap:12px;border-radius:12px;padding:14px 16px;margin:16px 0;border:1px solid var(--line)}
+.callout>div:last-child{min-width:0;flex:1}
+.callout .ico{font-size:20px;line-height:1.5;flex:none} .callout .ct{display:block;margin-bottom:2px} .callout p{margin:4px 0}
+.callout.info{background:var(--infobg);border-color:color-mix(in srgb,var(--info) 30%,transparent)} .callout.info .ct{color:var(--info)}
+.callout.warn{background:var(--warnbg);border-color:color-mix(in srgb,var(--warn) 35%,transparent)} .callout.warn .ct{color:var(--warn)}
+.callout.ok{background:var(--okbg);border-color:color-mix(in srgb,var(--ok) 35%,transparent)} .callout.ok .ct{color:var(--ok)}
+.callout.err{background:var(--errbg);border-color:color-mix(in srgb,var(--err) 35%,transparent)} .callout.err .ct{color:var(--err)}
+.callout.tip{background:var(--tipbg);border-color:color-mix(in srgb,var(--tip) 35%,transparent)} .callout.tip .ct{color:var(--tip)}
+.done{margin:18px 0 4px;border:1px solid color-mix(in srgb,var(--ok) 40%,transparent);background:var(--okbg);border-radius:12px;padding:12px 16px}
+.done-t{font-weight:800;color:var(--ok);margin-bottom:4px} .done ul{margin:0;padding-left:1.2em} .done li{margin:2px 0}
+.table-wrap{overflow:auto;margin:14px 0;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:15px} th,td{padding:10px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+th{background:var(--soft);font-size:13px;letter-spacing:.02em;color:var(--muted)} tr:last-child td{border-bottom:0}
+ol.steps{margin:12px 0;padding-left:0;list-style:none;counter-reset:s}
+ol.steps>li{counter-increment:s;position:relative;padding:4px 0 4px 40px;margin:8px 0}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:3px;width:26px;height:26px;border-radius:50%;background:var(--soft);border:1px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:13px}
+details.more{border:1px solid var(--line);border-radius:12px;margin:12px 0;background:var(--panel)}
+details.more>summary{cursor:pointer;padding:13px 16px;font-weight:700;list-style:none;display:flex;align-items:center;gap:8px}
+details.more>summary::before{content:"▸";transition:transform .15s;color:var(--muted)} details.more[open]>summary::before{transform:rotate(90deg)}
+details.more>summary::-webkit-details-marker{display:none} .more-body{padding:0 18px 14px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.crumb{display:block;width:fit-content;margin:0 0 12px;color:#cfdcff;font-size:13.5px;text-decoration:none}
+.crumb:hover{text-decoration:underline;color:#fff}
+.foot{max-width:1240px;margin:0 auto;padding:0 24px 60px;color:var(--muted);font-size:14px}
+.foot .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px 26px;box-shadow:var(--shadow)}
+.foot h3{margin:0 0 8px;color:var(--text);font-size:17px} .foot ul{margin:6px 0 14px;padding-left:1.2em}
+.next{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0 0}
+.btn{display:inline-flex;gap:8px;align-items:center;text-decoration:none;font-weight:700;padding:10px 16px;border-radius:12px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff}
+.btn.ghost{background:var(--panel);color:var(--text);border:1px solid var(--line)}
+.step .diagram{margin:18px 0 6px;box-shadow:none;border:1px solid var(--line)}
+td small{display:block;margin-top:2px;color:var(--muted);font-size:.9em}
+ul.route{margin:10px 0 16px;padding-left:0;list-style:none}
+ul.route>li{position:relative;padding:4px 0 4px 44px;margin:8px 0}
+ul.route>li::before{content:attr(data-n);position:absolute;left:0;top:3px;min-width:28px;height:28px;padding:0 4px;box-sizing:border-box;border-radius:14px;background:var(--soft);border:1px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:13px}
+ul.route a{font-weight:700}
+.media.narrow{max-width:640px}
+#lb{position:fixed;inset:0;background:rgba(5,8,18,.88);display:none;align-items:center;justify-content:center;z-index:100;cursor:zoom-out;padding:24px}
+#lb.on{display:flex} #lb img{max-width:min(96vw,1500px);max-height:94vh;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.skip{position:absolute;left:-999px;top:8px;background:#fff;color:#000;padding:8px 12px;border-radius:8px;z-index:200} .skip:focus{left:8px}
+@media (max-width:1020px){
+  .layout{grid-template-columns:1fr;gap:12px;padding:14px 14px 60px}
+  .toc{position:sticky;top:0;z-index:40;max-height:none;display:flex;gap:6px;overflow-x:auto;padding:8px;margin:0 -14px;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .toc-t,.toc .sep{display:none} .toc a{flex:none;padding:6px 10px;font-size:13.5px;white-space:nowrap}
+  .step{padding:20px 16px} .grid2{grid-template-columns:1fr} .hero{padding:30px 16px} .overview{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .diagram{padding:10px} .num{min-width:34px;height:34px}
+}
+@media print{.toc,.progress,.copy,#lb{display:none!important} .layout{display:block} .step{box-shadow:none;break-inside:avoid-page} .hero{background:#fff!important;color:#000} .hero .sub,.chip{color:#000!important} body{background:#fff}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+<noscript><style>.tabpanel[hidden]{display:block!important}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="progress" aria-hidden="true"></div>
+<header class="hero"><div class="hero-in">
+  <a class="crumb" href="index.html">← 실습 가이드 목록</a>
+  <span class="eyebrow">대규모 배포 · 별도 VM의 LiteLLM</span>
+  <h1>Claude Code 500명+ → <span style='color:#ffd36b'>LiteLLM VM</span> → Azure Databricks</h1>
+  <p class="sub">별도 VM의 LiteLLM 한 곳에서 Databricks credential·모델·사용자 key·한도를 관리합니다. 모델 연결은 LiteLLM Admin UI에서 하고, 개발자 PC에는 주소와 개인 key만 배포합니다.</p>
+  <div class="chips"><span class="chip">👥 개발자 500명+</span><span class="chip">🖥 UI로 모델 연결</span><span class="chip">🧪 2026-12-16 실행 검증</span><span class="chip">LiteLLM 1.111.0</span><span class="chip">Claude Code 2.1.331</span></div>
+  <div class="diagram">
+<svg viewBox="0 0 960 236" role="img" aria-label="500명 이상의 개발자 PC의 Claude Code가 별도 VM의 LiteLLM을 거쳐 Azure Databricks를 호출하는 구조">
+<style>
+.bx{fill:var(--soft);stroke:var(--line);stroke-width:1.5} .bx.mid{fill:color-mix(in srgb,var(--brand2) 12%,var(--soft));stroke:var(--brand2);stroke-width:2.2}
+.t{fill:var(--text);font:800 19px var(--font)} .s{fill:var(--muted);font:500 14px var(--font)}
+.ar{stroke:var(--brand);stroke-width:3.2;fill:none} .lb{fill:var(--brand);font:800 13.5px var(--font)} .mn{fill:var(--text);font:600 12.5px var(--mono)}
+.pl{fill:var(--panel);stroke:var(--line)} .tk{fill:#ff5a36;font:700 13px var(--font)} .kv{fill:#7c3aed;font:700 13px var(--font)}
+</style>
+<defs><marker id="a2" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker></defs>
+<rect class="bx" x="10" y="26" width="264" height="184" rx="16"/>
+<text x="28" y="62" font-size="26">💻</text><text class="t" x="64" y="60">개발자 PC × 500+</text>
+<text class="s" x="28" y="88">Claude Code</text>
+<rect class="pl" x="24" y="104" width="236" height="40" rx="10"/><text class="mn" x="34" y="129">BASE_URL = LiteLLM VM</text>
+<rect class="pl" x="24" y="152" width="236" height="40" rx="10"/><text class="mn" x="34" y="177">AUTH_TOKEN =</text><text class="kv" x="152" y="177">개인 key</text>
+<line class="ar" x1="282" y1="118" x2="356" y2="118" marker-end="url(#a2)"/>
+<text class="lb" x="319" y="100" text-anchor="middle">/v1/messages</text>
+<rect class="bx mid" x="364" y="26" width="232" height="184" rx="16"/>
+<text x="382" y="62" font-size="26">🖥</text><text class="t" x="418" y="60">LiteLLM VM × 2</text>
+<text class="s" x="382" y="88">LB 뒤 · Postgres · Redis</text>
+<rect class="pl" x="378" y="104" width="204" height="40" rx="10"/><text class="mn" x="388" y="129">Admin UI · 모델 연결</text>
+<rect class="pl" x="378" y="152" width="204" height="40" rx="10"/><text class="tk" x="388" y="177">🔒 Databricks credential</text>
+<line class="ar" x1="604" y1="118" x2="678" y2="118" marker-end="url(#a2)"/>
+<text class="lb" x="641" y="100" text-anchor="middle">서비스 주체 PAT</text>
+<rect class="bx" x="686" y="26" width="264" height="184" rx="16"/>
+<text x="704" y="62" font-size="26">☁️</text><text class="t" x="740" y="60">Azure Databricks</text>
+<text class="s" x="704" y="88">Foundation Model API</text>
+<rect class="pl" x="700" y="104" width="236" height="28" rx="8"/><text class="mn" x="710" y="123">databricks-claude-opus-5-5</text>
+<rect class="pl" x="700" y="138" width="236" height="28" rx="8"/><text class="mn" x="710" y="157">databricks-claude-sonnet-5-5</text>
+<rect class="pl" x="700" y="172" width="236" height="28" rx="8"/><text class="mn" x="710" y="191">databricks-claude-haiku-5-5</text>
+</svg><p class="cap">Claude Code는 <strong>LiteLLM 주소와 개인 key</strong>만 알고, Databricks 토큰은 <strong>LiteLLM이 암호화해 저장</strong>한 credential에만 있습니다. 모델 연결은 관리자가 <strong>Admin UI</strong>에서 합니다.</p></div>
+</div></header>
+<div class="layout">
+<nav class="toc" aria-label="목차"><div class="toc-t">이 페이지의 순서</div><a href="#s0"><span class="n">0</span><span>이 가이드의 범위</span></a><a href="#s1"><span class="n">1</span><span>규모 산정과 사전 결정</span></a><a href="#s2"><span class="n">2</span><span>Databricks 준비</span></a><a href="#s3"><span class="n">3</span><span>인프라 준비</span></a><a href="#s4"><span class="n">4</span><span>LiteLLM VM 설치</span></a><a href="#s5"><span class="n">5</span><span>UI로 Databricks 연결</span></a><a href="#s6"><span class="n">6</span><span>사용자 key와 한도</span></a><a href="#s7"><span class="n">7</span><span>Claude Code 500대 배포</span></a><a href="#s8"><span class="n">8</span><span>검증과 단계적 확대</span></a><a href="#s9"><span class="n">9</span><span>운영</span></a><div class="sep"></div><a href="#s10"><span class="n">?</span><span>문제 해결</span></a></nav>
+<main id="main">
+<div class="overview"><a class="ov" href="#s2"><span class="k">STEP 2</span><b>서비스 주체 + PAT</b><span>Databricks 호출용 credential</span></a><a class="ov" href="#s4"><span class="k">STEP 4</span><b>VM 설치</b><span>Docker Compose + Postgres</span></a><a class="ov" href="#s5"><span class="k">STEP 5</span><b>UI로 모델 연결</b><span>Credential → 모델 5개</span></a><a class="ov" href="#s6"><span class="k">STEP 6</span><b>key 500개 발급</b><span>스크립트 한 번</span></a><a class="ov" href="#s7"><span class="k">STEP 7</span><b>Claude Code 배포</b><span>managed settings(MDM)</span></a><a class="ov" href="#s8"><span class="k">STEP 8</span><b>단계적 확대</b><span>10명 → 50명 → 전체</span></a></div>
+<p class='hint'>🖼 이미지를 클릭하면 크게 볼 수 있어요 · 코드 블록의 <strong>복사</strong> 버튼으로 명령과 설정을 그대로 복사할 수 있어요.</p>
+<section class="step" id="s0"><header class="step-head"><span class="num">0</span><div><h2>이 가이드의 범위</h2><p class="lead">개발자 <strong>500명 이상</strong>이 각자 PC의 Claude Code로 <strong>별도 VM의 LiteLLM</strong>에 접속하고, LiteLLM이 Azure Databricks의 Claude 모델을 호출하게 만듭니다. Databricks 연결은 <strong>LiteLLM Admin UI</strong>에서 설정합니다.</p></div></header>
+<div class="table-wrap"><table><thead><tr><th></th><th>기존 <a href="databricks-litellm.html">LiteLLM 가이드</a></th><th>이 가이드</th></tr></thead><tbody>
+<tr><td>규모</td><td>개인·팀, 서버 1대</td><td>개발자 500명+ · LiteLLM VM 2대 + 관리형 PostgreSQL·Redis</td></tr>
+<tr><td>Databricks 연결</td><td><code>config.yaml</code>의 <code>model_list</code></td><td><strong>Admin UI</strong>에서 Credential 등록 → 모델 연결</td></tr>
+<tr><td>Databricks 인증</td><td>PAT 또는 OAuth M2M</td><td>서비스 주체 <strong>PAT</strong>를 UI credential에 저장 (<a href="#s1-auth">이유</a>)</td></tr>
+<tr><td>사용자 key</td><td>몇 개</td><td>500개 일괄 발급 · 모델 허용 목록 · 월 예산 · 분당 요청 한도</td></tr>
+<tr><td>Claude Code 설정</td><td>각자 <code>settings.json</code></td><td>managed settings 한 벌 + <code>apiKeyHelper</code></td></tr>
+</tbody></table></div>
+<p>기존 LiteLLM 가이드는 <strong>그대로 유효하고 바뀌지 않았습니다</strong>. 개인·팀 규모이거나 이미 LiteLLM 서버가 있다면 그쪽을 따르세요. 이 페이지는 <strong>규모·운영·UI 연결</strong>을 다루는 별도 경로입니다.</p>
+<h3>누가 어느 단계를 하나요</h3>
+<div class="table-wrap"><table><thead><tr><th>담당</th><th>단계</th><th>필요한 권한</th></tr></thead><tbody>
+<tr><td>Databricks 관리자</td><td>2</td><td>workspace 관리자 (서비스 주체·토큰 권한·쿼터 요청)</td></tr>
+<tr><td>플랫폼·인프라</td><td>3 · 4 · 5 · 6 · 9</td><td>VM·PostgreSQL·Redis·LB 생성, LiteLLM 관리자</td></tr>
+<tr><td>엔드포인트(MDM)</td><td>7</td><td>Intune·Jamf 등으로 PC 설정 배포</td></tr>
+<tr><td>파일럿 개발자</td><td>8</td><td>Claude Code 사용자</td></tr>
+</tbody></table></div>
+<p><strong>다루지 않는 것</strong>: Kubernetes(Helm) 배포, 여러 리전에 걸친 재해 복구, SSO·JWT 같은 Enterprise 기능의 설정. 필요하면 <a href="https://docs.litellm.ai/docs/proxy/prod" target="_blank" rel="noopener">LiteLLM 운영 문서</a>를 참고하세요.</p>
+<h3 id="s0-scope">어디까지 실행해서 확인했나</h3>
+<p>단계를 <strong>LiteLLM 1.111.0 + PostgreSQL 16 + 실제 Claude Code 2.1.331</strong>로 직접 실행해 만들었습니다. 다만 Azure Databricks는 실제 workspace가 아니라 <strong>같은 경로·헤더로 요청을 받고 응답하는 모방 서버</strong>로 대신했습니다. 확인한 범위를 아래처럼 구분해 표시합니다.</p>
+<div class="table-wrap"><table><thead><tr><th>표시</th><th>내용</th></tr></thead><tbody>
+<tr><td><span class="badge-ok" style="margin-left:0">실행 검증</span></td><td>Admin UI로 credential 등록·모델 5개 연결 · <code>/v1/messages</code>가 Databricks Anthropic 경로로 그대로 전달됨(본문·<code>cache_control</code> 보존) · key 500개 일괄 발급 · 모델 허용 목록·분당 한도·예산·삭제 · worker 4개에서 동시 40건 · Redis로 한도·차단 공유(LiteLLM 2대) · workspace 2개 분산과 장애 전환 · Claude Code managed 설정 JSON과 <code>apiKeyHelper</code></td></tr>
+<tr><td><span class="tag">문서 기준</span></td><td>실제 Databricks 쿼터 동작과 PAT 발급 · Docker 이미지·Compose 기동 · Azure LB·WAF · Redis TLS · MDM 배포(Intune·Jamf) · Windows helper</td></tr>
+</tbody></table></div>
+<aside class="callout warn"><div class="ico" aria-hidden="true">⚠️</div><div><strong class="ct">문서 기준 항목은 8단계 파일럿에서 직접 확인하세요</strong><p>모방 서버는 Databricks의 쿼터·지연·오류 형식을 재현하지 않습니다. 그래서 용량 수치는 <strong>계산·문서 기준 추정</strong>이고, 실제 한도는 파일럿에서 Databricks 지표로 확인해야 합니다.</p></div></aside></section>
+<section class="step" id="s1"><header class="step-head"><span class="num">1</span><div><h2>규모 산정과 사전 결정</h2><p class="lead">설치 전에 네 가지를 정합니다. 나중에 바꾸기 어려운 것은 <strong>Databricks 쿼터</strong>와 <strong>인증 방식</strong>입니다.</p></div></header>
+<h3 id="s1-capacity">① 용량 — 먼저 부족해지는 쪽은 LiteLLM이 아니라 Databricks 쿼터입니다</h3>
+<p>LiteLLM VM은 요청을 전달하는 역할이라, 먼저 한계에 닿는 쪽은 대개 Databricks 쿼터입니다. 쿼터는 <strong>workspace × 모델</strong> 단위이고 그 모델을 쓰는 모든 개발자가 나눠 씁니다.</p>
+<div class="table-wrap"><table><thead><tr><th>구분</th><th>값</th><th>출처</th></tr></thead><tbody>
+<tr><td>사용자당 권장 TPM<small>Claude Code 팀 규모별 권장치</small></td><td>100~500명: 15k~20k · 500명 초과: 10k~15k</td><td><a href="https://code.claude.com/docs/en/costs#rate-limit-recommendations" target="_blank" rel="noopener">Claude Code 비용 문서</a></td></tr>
+<tr><td>500명 합계</td><td>약 <strong>5M~10M TPM</strong> (분당 약 125~235 요청)</td><td>위 값 × 500</td></tr>
+<tr><td>Databricks 기본 한도<small>모델·workspace당</small></td><td>Opus 5.5 · Opus 5 · Sonnet 5.5 · Sonnet 5 — ITPM 1,000,000 · OTPM 100,000 · RPH 360,000<br>Haiku 5.5 — ITPM 200,000 · OTPM 20,000 · RPH 360,000</td><td><a href="https://learn.microsoft.com/azure/databricks/machine-learning/foundation-model-apis/limits" target="_blank" rel="noopener">Databricks 한도 문서</a> (2026-12 확인)</td></tr>
+<tr><td>상향</td><td>Tier 2 — ITPM 10M · OTPM 1M<br>Tier 3 — ITPM 20M · OTPM 2M (쿼터 요청 절차로 신청)</td><td>위와 같음</td></tr>
+</tbody></table></div>
+<aside class="callout warn"><div class="ico" aria-hidden="true">⚠️</div><div><strong class="ct">Claude Code의 <code>max_tokens</code>가 출력 쿼터(OTPM)에 먼저 예약됩니다</strong><p>Databricks는 요청의 <code>max_tokens</code>를 출력 한도에 <strong>먼저 예약</strong>하고, 응답이 끝나면 실제 사용량만 남기고 돌려줍니다. 예약이 한도를 넘으면 그 요청은 즉시 429입니다. 실제 Claude Code는 Opus 5.5·Sonnet 5.5·Haiku 5.5 요청에 <code>max_tokens: 128000</code>(Opus 5는 64000)을 보냈습니다(이 가이드 환경에서 확인). 문서 규칙을 그대로 적용하면 모델 하나가 동시에 예약할 수 있는 요청 수는 아래 표와 같고, 128000이면 Tier 3에서도 15건뿐입니다. 이 값은 <strong>계산이며 실측이 아닙니다</strong>. 그래서 <a href="#s7">7단계</a> 설정에 <code>CLAUDE_CODE_MAX_OUTPUT_TOKENS</code>를 기본으로 넣고, <a href="#s8">8단계</a> 파일럿에서 429 메시지의 <code>limit_type</code>으로 확인합니다.</p></div></aside>
+<div class="table-wrap"><table><thead><tr><th><code>max_tokens</code></th><th>Tier 1 (OTPM 100,000)</th><th>Tier 2 (OTPM 1,000,000)</th><th>Tier 3 (OTPM 2,000,000)</th></tr></thead><tbody>
+<tr><td>128,000 (Claude Code 기본)</td><td>0</td><td>7</td><td>15</td></tr>
+<tr><td>64,000</td><td>1</td><td>15</td><td>31</td></tr>
+<tr><td>32,000 (이 가이드의 설정)</td><td>3</td><td>31</td><td>62</td></tr>
+<tr><td>16,000</td><td>6</td><td>62</td><td>125</td></tr>
+</tbody></table></div>
+<p class="hint">모델 하나가 동시에 예약할 수 있는 요청 수 = OTPM ÷ <code>max_tokens</code> (소수점 내림). 동시 요청이 한 모델에 약 120건 몰리면(<a href="#s3">3단계</a> 계산) Tier 3에서도 workspace 한 개로는 부족합니다.</p>
+<p><strong>용량을 맞추는 방법</strong>은 세 가지이고, 함께 쓰는 것이 일반적입니다.</p>
+<ul>
+<li><strong>쿼터 상향</strong> — 위 표로 목표 Tier를 정해 Databricks 계정팀에 요청합니다(<a href="#s2">2단계</a>). 현재 한도는 Databricks의 <strong>AI Gateway → 모델 → Metrics → Quota limits</strong>에서 봅니다.</li>
+<li><strong>workspace 분산</strong> — workspace를 늘리고 같은 모델 이름으로 묶으면 LiteLLM이 나눠 보냅니다(<a href="#s5-multi">5단계</a>, 실행 확인).</li>
+<li><strong>예약량 줄이기</strong> — <code>max_tokens</code> 상한을 낮추고(<a href="#s7">7단계</a>), 기본 모델을 Sonnet으로 두어 Opus 쿼터를 아낍니다.</li>
+</ul>
+<h3 id="s1-auth">② Databricks 인증 — 서비스 주체 PAT를 씁니다</h3>
+<div class="table-wrap"><table><thead><tr><th>방식</th><th>UI에서 설정</th><th>500명 규모에서</th><th>선택</th></tr></thead><tbody>
+<tr><td><strong>서비스 주체 PAT</strong></td><td>가능 — credential의 API Key</td><td>요청마다 추가 호출이 없음. 수명이 최대 1년이라 만료 전에 교체해야 함</td><td>✅ 이 가이드</td></tr>
+<tr><td>OAuth M2M<small><code>DATABRICKS_CLIENT_ID</code>·<code>SECRET</code></small></td><td>불가 — UI credential은 API Key가 필수</td><td>LiteLLM 1.111.0은 <strong>요청마다</strong> 토큰을 새로 받음 (아래 실측)</td><td>❌</td></tr>
+<tr><td>개발자별 Databricks 토큰</td><td>—</td><td>PC마다 Databricks credential이 퍼지고, 500명의 권한을 따로 관리해야 함</td><td>❌ 목적과 반대</td></tr>
+</tbody></table></div>
+<aside class="callout info"><div class="ico" aria-hidden="true">💡</div><div><strong class="ct">M2M을 쓰지 않는 이유 (실행 확인)</strong><p>서버에 <code>DATABRICKS_CLIENT_ID</code>·<code>DATABRICKS_CLIENT_SECRET</code>을 두면 요청 200건에 토큰 발급이 200회 일어났습니다(캐시 없음). 이 호출은 동기식이라, 토큰 발급이 300ms 걸리도록 모방하자 worker 1개의 처리량이 <strong>52 → 3 req/s</strong>로 떨어졌습니다(동시 20). <strong>PAT를 쓰는 모델도 같은 서버에 이 환경변수가 있으면 요청마다 토큰을 받았습니다</strong>(3.2 req/s). PAT를 쓸 때는 서버에 M2M 환경변수를 두지 마세요. 실제 토큰 발급 지연은 환경마다 다르고 소규모에서는 영향이 작을 수 있습니다. 기존 LiteLLM 가이드가 운영에 M2M을 권장하는 것과 다른 부분이라 따로 적어 둡니다.</p></div></aside>
+<p><strong>PAT에서 꼭 알아둘 것</strong> (<a href="https://learn.microsoft.com/azure/databricks/dev-tools/auth/pat" target="_blank" rel="noopener">Databricks 문서</a>)</p>
+<ul>
+<li>수명을 <strong>직접 지정</strong>하세요. 생략하면 14일 뒤 만료됩니다(2026-12-17 이후 만든 계정은 즉시, 기존 계정은 2027-03-15부터). 최대는 1년입니다.</li>
+<li>90일 동안 쓰지 않으면 자동 폐기됩니다. 노출이 감지되면 폐기 예고를 받을 수 있습니다.</li>
+<li><strong>개인 계정이 아니라 서비스 주체</strong>의 PAT를 쓰세요. 개인 PAT는 담당자의 퇴사·권한 변경으로 500명이 한꺼번에 멈춥니다.</li>
+</ul>
+<h3 id="s1-license">③ 라이선스 — 이 가이드는 오픈소스 기능만 씁니다</h3>
+<div class="table-wrap"><table><thead><tr><th>구분</th><th>기능</th></tr></thead><tbody>
+<tr><td>오픈소스(무료)</td><td>Admin UI · virtual key · 예산·분당 요청·동시성 한도 · 요청 로그 · Prometheus 지표 · 부하 분산 — <strong>이 가이드의 모든 단계를 라이선스 키 없이 실행</strong>했습니다</td></tr>
+<tr><td>Enterprise 라이선스</td><td>SSO(사용자 5명 초과) · JWT/OIDC 인증 · 감사 로그 · key 자동 교체 · 모델별 예산(UI에 <code>Premium feature</code>로 표시) · 비밀 관리자(Key Vault 등) 연동 · 팀 관리자 위임</td></tr>
+</tbody></table></div>
+<p>관리자가 key를 <strong>일괄 발급해 전달</strong>하는 방식이라 라이선스가 필요 없습니다. 개발자가 SSO로 로그인해 key를 직접 만들게 하려면 Enterprise가 필요합니다. 최신 구분은 <a href="https://docs.litellm.ai/docs/enterprise" target="_blank" rel="noopener">LiteLLM Enterprise</a> 문서에서 확인하세요.</p>
+<aside class="callout tip"><div class="ico" aria-hidden="true">✨</div><div><strong class="ct">④ LiteLLM이 꼭 필요한지도 확인하세요</strong><p>Databricks의 <strong>Unity Gateway(AI Gateway)</strong>는 Databricks 안에서 한도·예산·사용량을 관리하는 기능을 제공합니다(일부는 Beta일 수 있으니 최신 상태는 Databricks 문서로 확인). 이 리포의 <a href="https://github.com/junwoojeong100/claude-on-azure-databricks/blob/main/docs/claude-code-databricks.md" target="_blank" rel="noopener">직접 연결 문서 §9</a>가 그 경로의 호출 방법을 다룹니다. LiteLLM은 이미 쓰는 게이트웨이가 있거나, key·예산·로그를 Databricks 밖에서 한곳에 모으고 싶을 때 선택하세요.</p></div></aside></section>
+<section class="step" id="s2"><header class="step-head"><span class="num">2</span><div><h2>Databricks 준비 — 서비스 주체와 PAT<span class="tag" style="margin-left:10px;vertical-align:middle">문서 기준</span></h2><p class="lead">LiteLLM이 Databricks를 호출할 때 쓰는 <strong>서비스 주체 하나</strong>와 그 PAT를 만듭니다. Databricks workspace 관리자가 합니다.</p></div></header>
+<ol class="steps">
+<li><strong>서비스 주체 추가</strong> — workspace <strong>설정 → Identity and access → Service principals</strong>에서 서비스 주체를 추가합니다(예: <code>sp-litellm-claude</code>). 화면의 <strong>Application ID</strong>를 메모합니다.</li>
+<li><strong>토큰 사용 권한</strong> — 관리자 설정의 <strong>Advanced → Personal Access Tokens → Permissions</strong>에서 이 서비스 주체에 <code>CAN USE</code>를 줍니다. <strong>Permissions</strong> 버튼은 workspace에 PAT가 하나 이상 있어야 나타나고, 토큰 권한은 Premium 플랜 기능입니다 (<a href="https://learn.microsoft.com/azure/databricks/security/auth/api-access-permissions" target="_blank" rel="noopener">PAT 권한 문서</a>).</li>
+<li><strong>모델 접근</strong> — 엔드포인트 권한을 제한한 workspace라면 서비스 주체에 <code>databricks-claude-*</code> 엔드포인트의 <code>CAN QUERY</code>를 줍니다. 제한하지 않았다면 건너뜁니다.</li>
+<li><strong>PAT 발급</strong> — 관리자가 서비스 주체 <em>대신</em> 발급합니다. <strong>수명을 반드시 지정</strong>합니다(최대 31536000초 = 1년).
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code><span class="c"># workspace 관리자로 로그인 (Databricks CLI)</span>
+databricks auth login --host "https://&lt;workspace-host&gt;" --profile admin
+
+<span class="c"># 서비스 주체 대신 PAT 발급 — 출력의 token_value가 PAT입니다 (한 번만 표시)</span>
+databricks token-management create-obo-token "&lt;application-id&gt;" \
+  --comment "litellm-claude" \
+  --lifetime-seconds 31536000 \
+  --profile admin</code></pre></div>
+<aside class="callout err"><div class="ico" aria-hidden="true">🛑</div><div><strong class="ct">PAT는 한 번만 보입니다</strong><p>출력된 토큰을 화면 공유·채팅·티켓에 남기지 마세요. 바로 <a href="#s5">5단계</a>의 credential 입력란이나 Key Vault에 옮기고, 만료일(발급일 + 1년)을 일정에 등록합니다.</p></div></aside></li>
+<li><strong>직접 호출 확인</strong> — LiteLLM을 거치기 전에 이 PAT로 Claude를 부를 수 있는지 먼저 봅니다. 아래 응답에 <code>"type":"message"</code>가 있으면 됩니다.
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>export DATABRICKS_HOST="https://&lt;workspace-host&gt;"
+read -rs -p "service principal PAT: " DATABRICKS_TOKEN; export DATABRICKS_TOKEN; echo
+
+curl -sS "$DATABRICKS_HOST/serving-endpoints/anthropic/v1/messages" \
+  -H "Authorization: Bearer $DATABRICKS_TOKEN" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model":"databricks-claude-haiku-5-5","max_tokens":16,"messages":[{"role":"user","content":"Reply with exactly: OK"}]}'</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>응답</th><th>확인할 것</th></tr></thead><tbody>
+<tr><td><code>401</code></td><td>PAT 값, workspace 주소, 토큰이 같은 workspace용인지</td></tr>
+<tr><td><code>403 … required scopes</code></td><td>UI에서 범위를 지정해 만든 PAT는 경로마다 scope가 다릅니다. 기본 경로는 <code>model-serving</code>, Unity Gateway 경로는 <code>ai-gateway</code>. 위 CLI로 만든 scope 없는 PAT는 둘 다 됩니다 (<a href="https://github.com/junwoojeong100/claude-on-azure-databricks/blob/main/docs/claude-code-databricks.md" target="_blank" rel="noopener">직접 연결 문서 §9</a>)</td></tr>
+<tr><td><code>403 … rate limit of 0</code></td><td>모델·리전 가용성, 서비스 주체의 <code>CAN QUERY</code>, 계정 용량</td></tr>
+<tr><td><code>429</code></td><td>쿼터. 아래 6번과 <a href="#s1-capacity">1단계</a> 참고</td></tr>
+</tbody></table></div></li>
+<li><strong>쿼터 확인과 상향 요청</strong> — <strong>AI Gateway → 모델 → Metrics → Quota limits</strong>에서 현재 한도와 사용량을 보고, <a href="#s1-capacity">1단계</a> 표로 정한 목표 Tier를 Databricks 계정팀에 요청합니다.</li>
+</ol>
+<details class="more" id="s2-unity"><summary>workspace가 Unity Gateway를 강제한다면 (<code>PERMISSION_DENIED … Unity Gateway</code>)</summary><div class="more-body"><p>Databricks <strong>Settings → Advanced</strong>의 <em>Enforce Unity Gateway</em>가 켜져 있으면 <code>databricks-*</code> pay-per-token 엔드포인트가 막히고 <code>system.ai.claude-*</code> 이름만 열립니다. 이때는 <a href="#s5">5단계</a>에서 모델을 <code>system.ai.claude-opus-5-5</code>처럼 연결하면 LiteLLM이 <code>/ai-gateway/anthropic/v1/messages</code>로 보냅니다(요청 경로 전환은 실행 확인). 다만 LiteLLM 단가표에 <code>system.ai.claude-*</code> 항목이 없어 비용이 0으로 잡히므로, 예산을 쓰려면 모델 단가(<code>model_info</code>의 <code>input_cost_per_token</code>·<code>output_cost_per_token</code>)를 직접 지정해야 합니다. 이 단가 입력 화면은 실행 확인하지 못했습니다.</p></div></details>
+<aside class="callout info"><div class="ico" aria-hidden="true">💡</div><div><strong class="ct">PAT 범위 자동 축소(auto-scoping)</strong><p>workspace에서 auto-scoping이 켜져 있으면 수명이 30일보다 긴 PAT는 30일 동안 쓴 API로 범위가 좁아질 수 있습니다. 나중에 호출 경로(기본 ↔ Unity Gateway)를 바꾸면 scope 오류가 날 수 있으니, 그때는 새 PAT를 발급하세요.</p></div></aside>
+<div class="done"><div class="done-t">✅ 완료 기준</div><ul><li>서비스 주체의 PAT를 안전한 곳에 보관하고 <strong>만료일</strong>을 기록함</li><li>직접 호출 <code>curl</code>이 <code>"type":"message"</code> 응답을 돌려줌</li><li>목표 쿼터(Tier)를 요청함</li></ul></div></section>
+<section class="step" id="s3"><header class="step-head"><span class="num">3</span><div><h2>인프라 준비<span class="tag" style="margin-left:10px;vertical-align:middle">문서 기준</span></h2><p class="lead">LiteLLM VM 2대와 이들이 함께 쓰는 PostgreSQL·Redis, 앞단의 로드 밸런서를 준비합니다. 아래 크기는 출발점이며 <a href="#s8">8단계</a> 파일럿 결과로 조정합니다.</p></div></header>
+<div class="table-wrap"><table><thead><tr><th>구성</th><th>권장</th><th>비고</th></tr></thead><tbody>
+<tr><td>LiteLLM VM</td><td>2대, 가용성 영역 분산 · 각 4 vCPU / 16 GiB (예: Standard_D4s_v5) · Linux + Docker</td><td><a href="https://docs.litellm.ai/docs/proxy/prod" target="_blank" rel="noopener">LiteLLM 운영 문서</a>: worker 1개당 1 vCPU·4 GiB, VM에서는 worker 수 = vCPU 수</td></tr>
+<tr><td>PostgreSQL</td><td>Azure Database for PostgreSQL 유연한 서버 · 영역 중복 HA · 4 vCPU급 (예: D4ds_v5)</td><td>key·모델·credential·요청 로그를 저장. LiteLLM 문서의 권장 예시를 따름</td></tr>
+<tr><td>Redis</td><td>Azure Managed Redis (또는 Azure Cache for Redis)</td><td>VM 2대의 한도·차단을 공유합니다. 없으면 VM·worker마다 따로 동작 (<a href="#s4-redis">4단계</a>)</td></tr>
+<tr><td>로드 밸런서</td><td>Azure Application Gateway v2 (또는 내부 LB + 사내 프록시), TLS 종단</td><td>SSE 설정이 중요 (아래)</td></tr>
+<tr><td>비밀 저장</td><td>Azure Key Vault + VM 관리 ID</td><td><code>.env</code>의 값을 보관</td></tr>
+<tr><td>주소·인증서</td><td><code>litellm.&lt;회사 도메인&gt;</code> + 개발자 PC가 신뢰하는 인증서</td><td>사내 CA라면 PC의 OS 신뢰 저장소에 배포</td></tr>
+</tbody></table></div>
+<aside class="callout info"><div class="ico" aria-hidden="true">💡</div><div><strong class="ct">동시 요청 수는 이렇게 계산합니다</strong><p>동시에 진행 중인 요청 ≈ 분당 요청 수 ÷ 60 × 평균 응답 시간(초). 예: 235 RPM, 평균 30초 → 약 120건이고, 피크가 2~3배면 250~350건입니다. 8 worker(2 VM × 4)에 나뉘면 worker당 30~45건입니다. 가정을 둔 <strong>계산</strong>이며, 실제 값은 파일럿에서 <code>litellm_in_flight_requests</code>로 확인합니다. 이 가이드의 동시 40건 실행은 동작 확인이지 용량 시험이 아닙니다.</p></div></aside>
+<h3 id="s3-network">네트워크</h3>
+<div class="table-wrap"><table><thead><tr><th>구간</th><th>열어야 할 것</th></tr></thead><tbody>
+<tr><td>개발자 PC → LB</td><td>443. <strong><code>/v1/*</code>만</strong> 개발자 대역에 열고 <code>/ui</code>·<code>/key</code>·<code>/model</code>·<code>/credentials</code> 같은 관리 경로는 관리자 대역으로 제한합니다. 이 가이드 환경에서 Claude Code가 호출한 경로는 <code>POST /v1/messages</code>(<code>?beta=true</code>)뿐이었습니다(모델 탐색을 켜면 <code>GET /v1/models</code>도).</td></tr>
+<tr><td>LB → LiteLLM VM</td><td>4000 (VNet 내부). 상태 확인은 <code>/health/liveliness</code></td></tr>
+<tr><td>LiteLLM VM → Databricks</td><td>443 → <code>&lt;workspace-host&gt;</code>. workspace에 IP 액세스 목록이나 Private Link가 있으면 VM의 egress 주소(NAT Gateway로 고정)·네트워크를 허용합니다.</td></tr>
+<tr><td>LiteLLM VM → PostgreSQL·Redis</td><td>PostgreSQL 5432, Redis는 서비스가 정한 포트. 프라이빗 엔드포인트를 권장합니다.</td></tr>
+</tbody></table></div>
+<aside class="callout warn"><div class="ico" aria-hidden="true">⚠️</div><div><strong class="ct">LB는 SSE 스트림을 끊지 않게 설정하세요</strong><p>Claude Code 응답은 SSE 스트림입니다. LB가 응답을 모았다가 보내거나 짧은 시간 초과로 끊으면 응답이 중간에서 멈춥니다. ① 응답 버퍼링을 끕니다. ② 요청 시간 초과를 LiteLLM <code>request_timeout</code>(이 가이드는 600초)보다 길게 둡니다. Application Gateway의 기본값은 20초입니다. ③ WAF를 쓴다면 <code>/v1/messages</code>는 <strong>요청 본문 검사에서 제외</strong>합니다(큰 프롬프트가 오탐으로 차단될 수 있음). ④ <code>anthropic-*</code> 헤더와 본문을 바꾸거나 지우지 않습니다. 자세한 요구사항은 <a href="https://code.claude.com/docs/en/llm-gateway-connect" target="_blank" rel="noopener">Claude Code LLM gateway 문서</a>를 따르세요.</p></div></aside></section>
+<section class="step" id="s4"><header class="step-head"><span class="num">4</span><div><h2>LiteLLM VM 설치<span class="tag" style="margin-left:10px;vertical-align:middle">설정 파일은 실행 검증 · Docker는 문서 기준</span></h2><p class="lead">같은 구성을 VM 두 대에 올립니다. 모델·credential은 UI에서 만들어 DB에 저장되므로, 서버 설정 파일에는 <strong>연결 정보와 운영 설정만</strong> 둡니다.</p></div></header>
+<ol class="steps">
+<li><strong>디렉터리와 비밀</strong> — VM에 <a href="https://docs.docker.com/engine/install/ubuntu/" target="_blank" rel="noopener">Docker Engine과 Compose 플러그인</a>을 설치한 뒤 비밀 값을 만듭니다. 파일 권한은 본인만 읽도록(0600) 둡니다.
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>sudo install -d -m 0755 -o "$USER" /opt/litellm
+cd /opt/litellm
+
+umask 077
+{
+  echo "LITELLM_MASTER_KEY=sk-$(openssl rand -hex 24)"
+  echo "LITELLM_SALT_KEY=sk-$(openssl rand -hex 32)"
+  echo "LITELLM_MODE=PRODUCTION"
+  echo "LITELLM_LOG=ERROR"
+} &gt; .env</code></pre></div>
+<aside class="callout err"><div class="ico" aria-hidden="true">🛑</div><div><strong class="ct"><code>LITELLM_SALT_KEY</code>는 첫 credential을 저장한 뒤 바꾸지 마세요</strong><p>DB에 저장되는 Databricks PAT를 이 값으로 암호화합니다. 바꾸면 저장된 credential을 읽지 못해 UI에서 다시 입력해야 합니다. <code>LITELLM_MASTER_KEY</code>와 함께 Key Vault에 별도로 백업하세요. <code>LITELLM_MODE=PRODUCTION</code>은 로컬 <code>.env</code> 자동 로딩을 끕니다(운영 문서 권장).</p></div></aside></li>
+<li><strong>외부 서비스 연결 정보</strong> — PostgreSQL과 Redis의 접속 정보를 <code>.env</code>에 덧붙입니다.
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>cat &gt;&gt; .env &lt;&lt;'EOF'
+DATABASE_URL=postgresql://litellm:&lt;password&gt;@&lt;server&gt;.postgres.database.azure.com:5432/litellm?sslmode=require
+REDIS_HOST=&lt;redis-host&gt;
+REDIS_PORT=&lt;redis-port&gt;
+REDIS_PASSWORD=&lt;redis-access-key&gt;
+EOF</code></pre></div>
+<p>두 VM의 <code>.env</code>는 <strong>모든 값이 같아야</strong> 합니다.</p></li>
+<li><strong><code>config.yaml</code></strong> — <code>/opt/litellm/config.yaml</code>로 저장합니다. 이 파일로 LiteLLM 1.111.0을 PostgreSQL·Redis와 함께 실제로 기동해 확인했습니다.
+<div class="code"><div class="code-head"><span class="lang">yaml</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true                 <span class="c"># UI에서 만든 모델·credential을 DB에 저장</span>
+  proxy_batch_write_at: 60
+  disable_error_logs: true
+  maximum_spend_logs_retention_period: 30d
+  database_connection_pool_limit: 10      <span class="c"># worker당. 2 VM × 4 worker × 10 = 80 연결</span>
+  trusted_proxy_ranges: ["10.0.0.0/8"]    <span class="c"># LB 서브넷으로 좁히세요</span>
+  coordination_redis:                     <span class="c"># VM·worker 사이에 한도·차단을 공유</span>
+    host: os.environ/REDIS_HOST
+    port: os.environ/REDIS_PORT
+    password: os.environ/REDIS_PASSWORD
+    <span class="c"># ssl: true                           # TLS 포트를 쓸 때 (직접 확인하지 못함)</span>
+
+litellm_settings:
+  request_timeout: 600
+  json_logs: true
+  set_verbose: false
+  callbacks: ["prometheus"]
+  default_key_generate_params:            <span class="c"># 새 key의 기본값 (6단계). 값은 예시</span>
+    models:
+      - databricks-claude-opus-5-5
+      - databricks-claude-opus-5
+      - databricks-claude-sonnet-5-5
+      - databricks-claude-sonnet-5
+      - databricks-claude-haiku-5-5
+    max_budget: 200
+    budget_duration: 30d
+    rpm_limit: 120
+    max_parallel_requests: 20
+
+router_settings:
+  num_retries: 0                          <span class="c"># workspace가 둘 이상이면 1 (5단계)</span></code></pre></div>
+<div class="table-wrap"><table><thead><tr><th style="width:34%">설정</th><th>이유</th></tr></thead><tbody>
+<tr><td><code>store_model_in_db</code></td><td><strong>이 가이드의 핵심입니다.</strong> UI에서 만든 모델·credential을 DB에 저장하고, 모든 VM이 DB에서 읽습니다. 다른 VM은 기본 30초(<code>proxy_config_reload_interval_seconds</code>) 안에 변경을 가져옵니다.</td></tr>
+<tr><td><code>proxy_batch_write_at</code><br><code>disable_error_logs</code><br><code>maximum_spend_logs_retention_period</code></td><td>사용량은 60초마다 모아 쓰고, 오류 로그는 DB에 쌓지 않으며, 요청 로그는 30일이 지나면 지웁니다. DB가 커지거나 병목이 되는 것을 막습니다.</td></tr>
+<tr><td><code>database_connection_pool_limit</code></td><td>worker 프로세스마다 DB 연결을 이만큼 씁니다. <strong>VM 수 × worker 수 × 값</strong>이 PostgreSQL <code>max_connections</code>보다 작아야 합니다.</td></tr>
+<tr><td><code>trusted_proxy_ranges</code></td><td>LB의 주소 대역입니다. 이 값이 있어야 Admin UI 로그인 실패 제한이 실제 클라이언트 주소 기준으로 동작합니다.</td></tr>
+<tr><td><code>coordination_redis</code></td><td>분당 한도와 key 차단을 VM·worker가 공유하고(실행 확인), 지출 집계·예산 초기화·로그 정리 같은 작업을 한 곳에서만 실행합니다(<a href="https://docs.litellm.ai/docs/proxy/prod" target="_blank" rel="noopener">운영 문서</a>). 없으면 모든 worker가 중복 실행합니다.</td></tr>
+<tr><td><code>request_timeout</code></td><td>LiteLLM → Databricks 요청의 시간 제한(초). 긴 스트림을 허용합니다.</td></tr>
+<tr><td><code>callbacks: ["prometheus"]</code></td><td><code>/metrics/</code> 지표를 켭니다 (<a href="#s8">8단계</a>).</td></tr>
+<tr><td><code>num_retries: 0</code></td><td>Databricks 429를 재시도하면 쿼터만 더 소모합니다. 기본값에서는 429 한 건이 상류 호출 3번(7.5초)이 됐고, 0으로 두자 1번(0.25초)이었습니다.</td></tr>
+</tbody></table></div>
+<aside class="callout info"><div class="ico" aria-hidden="true">💡</div><div><strong class="ct"><code>allow_requests_on_db_unavailable</code>는 넣지 않았습니다</strong><p>이 옵션을 켜면 DB 장애 중에 key를 검증하지 못해도 요청을 통과시킵니다(관리자 권한은 막음). 가용성은 오르지만 장애 동안 <strong>유효하지 않은 key도 모델을 호출</strong>할 수 있습니다. 사내망 안에서만 노출하고 이 위험을 받아들일 때만 <code>general_settings</code>에 추가하세요.</p></div></aside></li>
+<li><strong><code>compose.yaml</code></strong> — 이미지는 <strong>버전 태그로 고정</strong>합니다. DB는 관리형 서비스를 쓰므로 컨테이너는 LiteLLM 하나입니다.
+<div class="code"><div class="code-head"><span class="lang">yaml</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>services:
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.111.0
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    env_file: .env
+    volumes:
+      - ./config.yaml:/app/config.yaml
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--num_workers", "4", "--keepalive_timeout", "95"]
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true</code></pre></div>
+<ul>
+<li><code>--num_workers 4</code>는 VM의 vCPU 수와 맞춥니다. 이 옵션으로 worker 4개를 띄워 동시 40건이 모두 성공하는 것을 확인했습니다.</li>
+<li><code>--keepalive_timeout 95</code>는 LB가 쓰는 연결 유지 시간보다 길게 두는 값입니다(LiteLLM 문서의 예). LB 쪽에서 502가 간헐적으로 나면 두 값을 비교하세요.</li>
+<li>v1.111.0 이상 이미지는 비루트(UID 65532)로 실행되므로 <code>chmod 0644 config.yaml compose.yaml</code>로 읽을 수 있게 둡니다. <code>.env</code>는 Compose가 호스트에서 읽으므로 0600이어도 됩니다.</li>
+</ul>
+<aside class="callout warn"><div class="ico" aria-hidden="true">⚠️</div><div><strong class="ct">이미지 태그를 고정하고 pip로 직접 설치하지 마세요</strong><p>2026-03-24에 LiteLLM의 PyPI 패키지 1.82.7·1.82.8에 악성 코드가 들어 배포됐다가 몇 시간 뒤 격리됐습니다(<a href="https://digital.nhs.uk/cyber-alerts/2026/cc-4761" target="_blank" rel="noopener">NHS England 공지</a>). 이 가이드의 1.111.0과는 무관하지만, <code>main-stable</code> 같은 움직이는 태그 대신 <strong>버전 태그(운영에서는 다이제스트)</strong>를 고정하고 <a href="https://docs.litellm.ai/docs/proxy/docker_image_security" target="_blank" rel="noopener">이미지 서명 검증</a>을 파이프라인에 넣으세요. 이 가이드는 같은 버전의 pip 패키지로 실행 검증했고, 컨테이너 이미지는 실행하지 못했습니다.</p></div></aside></li>
+<li><strong>기동과 확인</strong>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>chmod 0644 config.yaml compose.yaml
+docker compose up -d
+docker compose ps                                    <span class="c"># STATUS가 healthy가 될 때까지 1~2분</span>
+curl -fsS http://127.0.0.1:4000/health/liveliness    <span class="c"># "I'm alive!"</span>
+docker compose logs --tail 30 litellm</code></pre></div>
+<p>첫 기동에는 DB 스키마를 만드는 시간이 더 걸립니다. 로그에 <code>coordination_redis: using a standalone Redis from general_settings</code>가 보이면 Redis 연결이 설정된 것입니다(실행 확인한 메시지).</p></li>
+<li><strong>두 번째 VM</strong> — 파일을 <strong>그대로</strong> 복사해 같은 방법으로 기동합니다. 모델과 credential은 DB에 있으므로 따로 만들 것이 없습니다.
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>scp -p /opt/litellm/{.env,config.yaml,compose.yaml} user@litellm-vm2:/opt/litellm/
+ssh user@litellm-vm2 'cd /opt/litellm &amp;&amp; docker compose up -d'</code></pre></div>
+<p id="s4-redis">Redis 없이 VM 1대로 시작해도 동작합니다. 그때는 <code>coordination_redis</code> 블록을 지웁니다. 단 key를 차단해도 worker에 따라 <strong>최대 60초</strong> 동안 계속 통과했습니다(4 worker, 실행 확인). Redis를 붙이면 차단·삭제가 모든 worker·VM에 즉시 반영되고, 분당 한도도 VM 사이에 공유됩니다(<a href="#s5-redis">5단계 확인</a>).</p></li>
+<li><strong>관리자 로그인과 계정 분리</strong> — 브라우저에서 <code>https://&lt;litellm-host&gt;/ui</code>를 엽니다. 처음에는 Username <code>admin</code>, Password <code>LITELLM_MASTER_KEY</code> 값으로 로그인합니다. 운영에서는 UI <strong>Internal Users → Invite User</strong>로 관리자별 계정(Admin 역할)을 만들어 로그인해 본 뒤, <code>general_settings</code>에 <code>disable_env_credential_login: true</code>를 추가해 master key 로그인을 끕니다. <strong>비밀번호가 있는 관리자 계정을 먼저 만들지 않고 켜면 UI에 들어갈 수 없습니다</strong>(LiteLLM 소스의 경고). 이 계정 분리 흐름은 실행 확인하지 못했습니다.</li>
+</ol>
+<div class="done"><div class="done-t">✅ 완료 기준</div><ul><li>두 VM 모두 <code>docker compose ps</code>가 <code>healthy</code>이고 <code>/health/liveliness</code>가 응답함</li><li>LB 주소로 <code>/ui</code>에 로그인할 수 있음</li><li>LB가 <code>/health/liveliness</code>로 두 VM을 정상으로 인식함</li></ul></div></section>
+<section class="step" id="s5"><header class="step-head"><span class="num">5</span><div><h2>UI로 Databricks 연결<span class="badge-ok">실행 검증</span></h2><p class="lead">Admin UI에서 <strong>credential 한 개</strong>를 만들고, 그 credential에 <strong>모델 5개</strong>를 연결합니다. 설정은 DB에 저장되므로 VM을 재시작하지 않고 모든 VM에 반영됩니다.</p></div></header>
+<p>아래 화면은 LiteLLM 1.111.0의 Admin UI입니다. 이 실습에서는 Databricks 대신 모방 서버를 연결했고, 입력란에는 실제로 넣을 형식을 보여 줍니다.</p>
+<ol class="steps">
+<li><strong>로그인</strong> — <code>https://&lt;litellm-host&gt;/ui</code>에서 <a href="#s4">4단계</a>의 관리자 계정으로 들어갑니다.</li>
+<li><strong>Credential 만들기</strong> — 왼쪽 메뉴 <strong>Models + Endpoints → LLM Credentials → Add Credential</strong>.
+<div class="table-wrap"><table><thead><tr><th>입력란</th><th>값</th></tr></thead><tbody>
+<tr><td>Credential Name</td><td><code>databricks-claude</code></td></tr>
+<tr><td>Display Name</td><td><code>Azure Databricks (Claude)</code></td></tr>
+<tr><td>Provider</td><td><strong>Databricks</strong> — 목록에는 <code>Databricks (Qwen API)</code>로 표시됩니다(1.111.0 UI의 표기이고 같은 Databricks 공급자입니다)</td></tr>
+<tr><td>API Base</td><td><code>https://&lt;workspace-host&gt;/serving-endpoints</code></td></tr>
+<tr><td>API Key</td><td><a href="#s2">2단계</a>의 서비스 주체 PAT</td></tr>
+</tbody></table></div>
+<figure class="media narrow"><a class="zoom" href="assets/img/ui-lite-credential.webp" aria-label="크게 보기: Add New Credential 대화상자에 Credential Name, Display Name, Provider, API Base, API Key를 입력한 화면"><img src="assets/img/ui-lite-credential.webp" alt="Add New Credential 대화상자에 Credential Name databricks-claude, Provider Databricks, API Base, 가려진 API Key를 입력한 화면" width="900" height="804" loading="lazy" decoding="async"></a><figcaption><span class="tag">🖼 LiteLLM UI</span>Add Credential — API Key는 점으로 가려집니다</figcaption></figure>
+<figure class="media"><a class="zoom" href="assets/img/ui-lite-credentials.webp" aria-label="크게 보기: LLM Credentials 목록에 Azure Databricks (Claude)가 DB 출처로 보이는 화면"><img src="assets/img/ui-lite-credentials.webp" alt="LLM Credentials 목록에 Azure Databricks (Claude) credential이 DB 출처로 표시된 화면" width="1620" height="560" loading="lazy" decoding="async"></a><figcaption><span class="tag">🖼 LiteLLM UI</span>저장되면 목록에 <code>DB</code> 출처로 나타납니다</figcaption></figure>
+<aside class="callout warn"><div class="ico" aria-hidden="true">⚠️</div><div><strong class="ct">API Key는 필수이고, 변수 이름은 풀리지 않습니다</strong><p>UI에서는 API Key 없는 credential을 만들 수 없습니다. 이 칸에 <code>os.environ/…</code>를 쓰면 환경변수로 풀리지 않고 <strong>그 문자열이 그대로 Databricks에 전송</strong>됩니다(실행 확인). 실제 토큰 값을 넣으세요. 값은 DB에 <code>LITELLM_SALT_KEY</code>로 암호화되어 저장됩니다.</p></div></aside></li>
+<li><strong>모델 5개 연결</strong> — <strong>Add Model</strong> 탭에서 아래처럼 채웁니다.
+<ul>
+<li><strong>Provider</strong>: <code>Databricks</code></li>
+<li><strong>LiteLLM Model Name(s)</strong>: <code>databricks/databricks-claude-opus-5-5</code> 등 5개를 모두 선택합니다. 한 번에 고르면 모델이 5개 만들어집니다(<code>POST /model/new</code> 5회 확인). 선택한 뒤 <code>Esc</code>를 누르면 선택이 지워지니 누르지 마세요.</li>
+<li><strong>Model Mappings → Public Model Name</strong>: 기본값은 <code>databricks/…</code> 접두사가 붙어 있습니다. <strong>접두사를 지웁니다.</strong> Claude Code가 부르는 이름이 이 값입니다.</li>
+<li><strong>Existing Credentials</strong>: <code>Azure Databricks (Claude)</code></li>
+</ul>
+<div class="table-wrap"><table><thead><tr><th>Public Model Name (Claude Code가 부르는 이름)</th><th>LiteLLM Model Name (Databricks)</th></tr></thead><tbody>
+<tr><td><code>databricks-claude-opus-5-5</code></td><td><code>databricks/databricks-claude-opus-5-5</code></td></tr>
+<tr><td><code>databricks-claude-opus-5</code></td><td><code>databricks/databricks-claude-opus-5</code></td></tr>
+<tr><td><code>databricks-claude-sonnet-5-5</code></td><td><code>databricks/databricks-claude-sonnet-5-5</code></td></tr>
+<tr><td><code>databricks-claude-sonnet-5</code></td><td><code>databricks/databricks-claude-sonnet-5</code></td></tr>
+<tr><td><code>databricks-claude-haiku-5-5</code></td><td><code>databricks/databricks-claude-haiku-5-5</code></td></tr>
+</tbody></table></div>
+<figure class="media"><a class="zoom" href="assets/img/ui-lite-add-model.webp" aria-label="크게 보기: Add Model 화면에서 Provider Databricks, Public Model Name, Existing Credentials를 채운 모습"><img src="assets/img/ui-lite-add-model.webp" alt="Add Model 화면. Provider는 Databricks, Public Model Name은 databricks-claude-opus-5-5, Existing Credentials는 Azure Databricks (Claude)" width="1620" height="1560" loading="lazy" decoding="async"></a><figcaption><span class="tag">🖼 LiteLLM UI</span>Public Model Name에서 <code>databricks/</code>를 지우고 Existing Credentials를 고릅니다 (화면은 모델 1개 선택 상태)</figcaption></figure>
+<p><strong>Test Connect</strong>로 먼저 확인할 수 있습니다. 성공하면 <strong>Add Model</strong>을 누릅니다.</p>
+<figure class="media narrow"><a class="zoom" href="assets/img/ui-lite-test-connect.webp" aria-label="크게 보기: Connection Test Results 대화상자에 Connection to databricks/databricks-claude-opus-5-5 successful 표시"><img src="assets/img/ui-lite-test-connect.webp" alt="Connection Test Results 대화상자에 Connection to databricks/databricks-claude-opus-5-5 successful 메시지" width="1050" height="600" loading="lazy" decoding="async"></a><figcaption><span class="tag">🖼 LiteLLM UI</span>Test Connect 성공 화면</figcaption></figure>
+<aside class="callout info"><div class="ico" aria-hidden="true">💡</div><div><strong class="ct">Test Connect가 성공해도 아래 5번의 호출은 꼭 확인하세요</strong><p>Test Connect는 chat/completions 경로로 시험하고, Claude Code는 <code>/v1/messages</code>를 씁니다. 두 경로는 다릅니다(실행 확인: <code>/v1/messages</code>는 Databricks의 <code>/serving-endpoints/anthropic/v1/messages</code>로 본문 그대로 전달됩니다). 또 모델 단위로 <code>os.environ/…</code>를 쓰면 Test Connect가 400으로 거절하니, 이 가이드처럼 credential을 쓰세요.</p></div></aside></li>
+<li><strong>Deployed Models에서 확인</strong> — 모델 5개가 같은 credential로 연결되고, LiteLLM 단가표의 입력·출력 단가(100만 토큰당)가 보입니다.
+<figure class="media"><a class="zoom" href="assets/img/ui-lite-models.webp" aria-label="크게 보기: Deployed Models 목록에 databricks-claude 모델 5개와 입출력 단가가 보이는 화면"><img src="assets/img/ui-lite-models.webp" alt="Deployed Models 목록. databricks-claude-opus-5-5 등 5개 모델이 Azure Databricks (Claude) credential로 연결되고 입력·출력 단가가 표시됨" width="1620" height="860" loading="lazy" decoding="async"></a><figcaption><span class="tag">🖼 LiteLLM UI</span>모델 5개가 한 credential을 공유합니다. 단가는 비용 추정에 쓰입니다</figcaption></figure></li>
+<li><strong><code>/v1/messages</code>로 호출 확인</strong> — Claude Code가 실제로 쓰는 경로입니다. 지금은 관리자 확인용으로 master key를 써도 되지만 이후에는 쓰지 마세요.
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>export LITELLM_URL="https://&lt;litellm-host&gt;"
+read -rs -p "LiteLLM key: " LITELLM_KEY; export LITELLM_KEY; echo
+
+<span class="c"># 모델 5개가 보이는지</span>
+curl -sS "$LITELLM_URL/v1/models" -H "Authorization: Bearer $LITELLM_KEY" | python3 -m json.tool | grep '"id"'
+
+<span class="c"># Claude Code와 같은 경로로 호출</span>
+curl -sS "$LITELLM_URL/v1/messages" \
+  -H "Authorization: Bearer $LITELLM_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model":"databricks-claude-haiku-5-5","max_tokens":16,"messages":[{"role":"user","content":"Reply with exactly: OK"}]}'</code></pre></div></li>
+</ol>
+<div class="done"><div class="done-t">✅ 완료 기준</div><ul><li><strong>Deployed Models</strong>에 <code>databricks-claude-*</code> 5개가 있고 같은 credential을 씀</li><li><code>/v1/models</code>에 5개 이름이 <code>databricks/</code> 접두사 없이 나옴</li><li><code>/v1/messages</code> 호출이 <code>"type":"message"</code>로 응답함</li></ul></div>
+<h3 id="s5-multi">workspace를 늘려 쿼터 나누기 <span class="badge-ok">실행 검증</span></h3>
+<p>Databricks 쿼터는 workspace 단위입니다. 한 workspace로 모자라면 workspace를 추가하고 <strong>같은 Public Model Name</strong>으로 묶습니다.</p>
+<ol class="steps">
+<li>다른 workspace의 서비스 주체 PAT로 credential을 하나 더 만듭니다(예: <code>databricks-claude-ws2</code>, API Base는 그 workspace 주소).</li>
+<li><strong>Add Model</strong>을 같은 방식으로 한 번 더 진행합니다. <strong>Public Model Name은 똑같이</strong> 두고 Existing Credentials만 <code>ws2</code>로 고르면, LiteLLM이 같은 이름의 연결을 나눠 호출합니다.</li>
+<li><code>config.yaml</code>의 <code>router_settings.num_retries</code>를 <code>1</code>로 올리고 VM을 차례로 재시작합니다. 한쪽 workspace가 429를 내면 다른 쪽으로 재시도하게 됩니다.</li>
+</ol>
+<div class="table-wrap"><table><thead><tr><th>시험 (<code>num_retries: 1</code>)</th><th>결과</th></tr></thead><tbody>
+<tr><td>두 workspace 정상, 요청 40건</td><td>20건 / 20건으로 나뉨</td></tr>
+<tr><td>한쪽이 429, 요청 40건</td><td><strong>40건 모두 성공</strong>. 429를 낸 workspace는 1번만 호출되고 이후 한동안 제외됨</td></tr>
+</tbody></table></div>
+<p>workspace가 하나뿐이면 <code>num_retries</code>는 0으로 둡니다. 재시도가 쿼터만 더 소모합니다.</p>
+<details class="more" id="s5-redis"><summary>Redis가 VM 사이에서 공유되는지 확인 (실행 검증)</summary><div class="more-body"><p>LB를 거치지 않고 VM 두 대에 번갈아 요청해 분당 한도가 <strong>하나의 카운터</strong>로 세어지는지 봅니다. 한도 10인 key로 VM1에 6건, VM2에 6건을 보냅니다.</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>VM1="http://&lt;vm1-ip&gt;:4000"; VM2="http://&lt;vm2-ip&gt;:4000"
+read -rs -p "LiteLLM admin key: " LITELLM_ADMIN_KEY; echo
+
+KEY=$(curl -sS -X POST "$VM1/key/generate" \
+  -H "Authorization: Bearer $LITELLM_ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"key_alias":"redis-check","rpm_limit":10}' | python3 -c 'import sys,json; print(json.load(sys.stdin)["key"])')
+
+for vm in "$VM1" "$VM2"; do
+  for i in 1 2 3 4 5 6; do
+    curl -s -o /dev/null -w "%{http_code} " -X POST "$vm/v1/messages" \
+      -H "Authorization: Bearer $KEY" -H "anthropic-version: 2023-06-01" -H "content-type: application/json" \
+      -d '{"model":"databricks-claude-haiku-5-5","max_tokens":16,"messages":[{"role":"user","content":"ping"}]}'
+  done
+  echo
+done
+
+<span class="c"># 확인이 끝나면 시험 key 삭제</span>
+curl -sS -X POST "$VM1/key/delete" -H "Authorization: Bearer $LITELLM_ADMIN_KEY" \
+  -H "Content-Type: application/json" -d '{"key_aliases":["redis-check"]}'</code></pre></div>
+<p>기대 결과는 첫 줄 <code>200 200 200 200 200 200</code>, 둘째 줄 <code>200 200 200 200 429 429</code>입니다(합계 10건 통과). 둘째 줄이 모두 200이면 Redis가 연결되지 않은 것입니다. Redis가 멈춰도 요청은 계속 성공했고(실행 확인), 그동안 한도와 차단은 VM·worker별로 따로 동작합니다.</p></div></details></section>
+<section class="step" id="s6"><header class="step-head"><span class="num">6</span><div><h2>사용자 key와 한도<span class="badge-ok">실행 검증</span></h2><p class="lead">개발자마다 <strong>개인 key</strong>를 발급합니다. key마다 모델·예산·분당 요청 한도가 걸리고, 요청 로그에 누가 무엇을 얼마나 썼는지 남습니다.</p></div></header>
+<h3>① 기본값 — 새 key에 자동으로 걸립니다</h3>
+<p><a href="#s4">4단계</a> <code>config.yaml</code>의 <code>default_key_generate_params</code>가 API로 발급하는 모든 key의 기본값입니다(실행 확인).</p>
+<div class="table-wrap"><table><thead><tr><th>항목</th><th>예시 값</th><th>효과</th></tr></thead><tbody>
+<tr><td><code>models</code></td><td>Claude 5개</td><td>key로 부를 수 있는 모델 (허용 목록)</td></tr>
+<tr><td><code>max_budget</code> · <code>budget_duration</code></td><td>$200 · 30일</td><td>30일 동안 누적 비용이 넘으면 차단하고, 기간이 끝나면 초기화</td></tr>
+<tr><td><code>rpm_limit</code></td><td>120</td><td>분당 요청 수. Anthropic 권장 평균(사용자당 분당 0.25~0.47건)보다 훨씬 높아 정상 사용은 막지 않고 폭주 스크립트만 막습니다</td></tr>
+<tr><td><code>max_parallel_requests</code></td><td>20</td><td>동시에 진행하는 요청 수</td></tr>
+</tbody></table></div>
+<p>값은 <strong>예시</strong>입니다. Anthropic은 기업 환경에서 개발자 1인당 활성일 하루 약 $13, 월 $150~250(90%는 하루 $30 미만)을 보고합니다(<a href="https://code.claude.com/docs/en/costs" target="_blank" rel="noopener">Claude Code 비용 문서</a>). LiteLLM의 비용은 단가표 기준 <strong>추정치</strong>라 Databricks 청구와 다를 수 있으니, 파일럿의 실제 사용량으로 조정하세요.</p>
+<h3>② 한 명씩 — UI</h3>
+<p>왼쪽 메뉴 <strong>Virtual Keys → Create New Key</strong>에서 Key Name(예: <code>dev-hong@contoso.com</code>), Models, Max Budget, 분당 한도 등을 지정해 만듭니다. UI 폼에서는 <strong>Models를 직접 고르세요</strong>(비워 두면 모든 모델 허용으로 표시됩니다). 모델별 예산·정책 같은 일부 항목은 <code>Premium feature</code>로 표시되며 Enterprise 라이선스가 필요합니다.</p>
+<figure class="media narrow"><a class="zoom" href="assets/img/ui-lite-key.webp" aria-label="크게 보기: Create New Key 대화상자의 Key Ownership, Key Details, Optional Settings"><img src="assets/img/ui-lite-key.webp" alt="Create New Key 대화상자. Owned By, Team, Key Name, Models, Key Type, Max Budget, Reset Budget 입력란" width="1500" height="1700" loading="lazy" decoding="async"></a><figcaption><span class="tag">🖼 LiteLLM UI</span>Create New Key — Optional Settings 아래로 TPM·RPM·일일 토큰 한도 입력란이 이어집니다</figcaption></figure>
+<h3 id="s6-bulk">③ 500명 — 스크립트로 일괄 발급</h3>
+<p>발급 대상 목록(<code>developers.csv</code>)은 인사·IdP에서 내보낸 <code>email,team</code> 두 열입니다.</p>
+<div class="code"><div class="code-head"><span class="lang">csv</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>email,team
+hong@contoso.com,platform
+kim@contoso.com,payments</code></pre></div>
+<p>아래 <code>issue_keys.py</code>를 저장해 실행합니다. 결과 파일(<code>issued-keys.csv</code>)에는 발급한 key가 들어가므로 <strong>본인만 읽도록(0600) 새로 만들고, 이미 있으면 덮어쓰지 않고 멈춥니다</strong>.</p>
+<div class="code"><div class="code-head"><span class="lang">python</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>#!/usr/bin/env python3
+"""developers.csv(email,team)의 각 행에 LiteLLM virtual key를 하나씩 발급합니다."""
+import csv
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+BASE_URL = os.environ["LITELLM_BASE_URL"].rstrip("/")
+ADMIN_KEY = os.environ["LITELLM_ADMIN_KEY"]
+
+
+def post(path, body):
+    request = urllib.request.Request(
+        f"{BASE_URL}{path}",
+        data=json.dumps(body).encode(),
+        headers={
+            "Authorization": f"Bearer {ADMIN_KEY}",
+            "Content-Type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode()[:200]
+
+
+def main(source, target):
+    # 결과 파일에는 발급한 key가 들어가므로 새 파일을 0600으로만 만듭니다.
+    descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    issued = skipped = 0
+    with open(source, newline="", encoding="utf-8") as src, os.fdopen(
+        descriptor, "w", newline="", encoding="utf-8"
+    ) as out:
+        writer = csv.writer(out, lineterminator="\n")
+        writer.writerow(["email", "key"])
+        for row in csv.DictReader(src):
+            email = row["email"].strip().lower()
+            status, body = post(
+                "/key/generate",
+                {
+                    "key_alias": f"dev-{email}",
+                    "user_id": email,
+                    "metadata": {"email": email, "team": row.get("team", "")},
+                },
+            )
+            if status == 200:
+                writer.writerow([email, body["key"]])
+                issued += 1
+            else:
+                print(f"SKIP {email}: HTTP {status} {body}", file=sys.stderr)
+                skipped += 1
+    print(f"issued={issued} skipped={skipped} -&gt; {target}")
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:3])</code></pre></div>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>export LITELLM_BASE_URL="https://&lt;litellm-host&gt;"
+read -rs -p "LiteLLM admin key: " LITELLM_ADMIN_KEY; export LITELLM_ADMIN_KEY; echo
+
+python3 issue_keys.py developers.csv issued-keys.csv    <span class="c"># issued=500 skipped=0 -&gt; issued-keys.csv</span></code></pre></div>
+<ul>
+<li>key 500개를 <strong>6.8초</strong>에 발급했습니다(실행 확인, 로컬 DB).</li>
+<li>같은 목록으로 다시 실행해도 안전합니다. 이미 발급한 사람은 <code>SKIP … already exists</code>로 건너뛰고 새 사람만 발급합니다. 단 <strong>이미 발급한 key는 다시 볼 수 없습니다</strong>.</li>
+<li>key 이름(<code>dev-&lt;email&gt;</code>)은 요청 로그와 지표의 <code>api_key_alias</code>에 그대로 나타나 사용자별 집계에 쓰입니다.</li>
+</ul>
+<h3>④ 전달</h3>
+<ul>
+<li><code>issued-keys.csv</code>는 <strong>전달을 마친 뒤 바로 삭제</strong>합니다. 메일 본문·메신저에 key를 그대로 붙이지 말고, 사내 비밀 공유 도구나 개인별 보안 채널을 쓰세요.</li>
+<li>개발자는 받은 key를 <a href="#s7">7단계</a>의 방법으로 PC의 보안 저장소(Keychain·자격 증명)에 한 번 저장합니다. <code>settings.json</code>에 평문으로 넣지 않습니다.</li>
+</ul>
+<h3 id="s6-limits">⑤ 한도에 걸리면 이렇게 응답합니다 <span class="badge-ok">실행 검증</span></h3>
+<div class="table-wrap"><table><thead><tr><th>상황</th><th>응답</th></tr></thead><tbody>
+<tr><td>허용 목록에 없는 모델</td><td><code>403</code> · <code>permission_error</code> (<code>key_model_access_denied</code>)</td></tr>
+<tr><td>분당 한도 초과</td><td><code>429</code> · <code>rate_limit_error</code> · <code>retry-after: 60</code></td></tr>
+<tr><td>예산 초과</td><td><code>422</code> · <code>invalid_request_error</code> · <code>budget_exceeded</code> (<code>Budget has been exceeded! …</code>)</td></tr>
+<tr><td>삭제·차단된 key</td><td><code>401</code></td></tr>
+<tr><td>Databricks 쿼터 초과</td><td><code>429</code> · 메시지에 <code>DatabricksException</code> · <code>retry-after</code> 없음</td></tr>
+<tr><td>Databricks PAT 만료·폐기</td><td><code>401</code> · <code>authentication_error</code> · 메시지에 <code>DatabricksException</code> — 개인 key 오류와 구분됩니다</td></tr>
+</tbody></table></div>
+<aside class="callout warn"><div class="ico" aria-hidden="true">⚠️</div><div><strong class="ct"><code>tpm_limit</code>은 <code>/v1/messages</code>에서 적용되지 않았습니다</strong><p>이 가이드 환경(1.111.0, 모방 서버)에서는 key에 <code>tpm_limit</code>을 걸어도 Claude Code가 쓰는 <code>/v1/messages</code>에서 제한되지 않았습니다. 토큰 총량은 <strong>예산(<code>max_budget</code>)과 분당 요청 한도</strong>로 대신 제한하고, 토큰 단위의 최종 방어선은 Databricks 쿼터로 두세요. 버전을 올릴 때마다 다시 확인합니다.</p></div></aside>
+<h3 id="s6-offboard">⑥ 퇴사·분실·재발급</h3>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code><span class="c"># alias(dev-&lt;email&gt;)로 key 삭제</span>
+curl -sS -X POST "$LITELLM_BASE_URL/key/delete" \
+  -H "Authorization: Bearer $LITELLM_ADMIN_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"key_aliases":["dev-hong@contoso.com"]}'</code></pre></div>
+<ul>
+<li><strong>반영 시간</strong>: Redis가 있으면 key 삭제·차단이 모든 VM·worker에 즉시 반영됩니다(VM 2대에서 삭제 직후 48건이 모두 401, 실행 확인). Redis가 없으면 worker마다 <strong>최대 60초</strong>(인증 캐시 시간)입니다. 4 worker에서 차단 직후 24건 중 22건이 계속 통과했습니다. 퇴사 처리는 Redis가 있는 구성에서만 즉시라고 가정하세요.</li>
+<li><strong>분실·유출</strong>: 삭제한 뒤 같은 목록으로 스크립트를 다시 실행하면 <strong>삭제된 alias만 새 key로 발급</strong>됩니다(실행 확인). key 자동 교체(rotation)는 Enterprise 기능입니다.</li>
+<li><strong>팀 단위 예산</strong>이 필요하면 UI의 <strong>Teams</strong>에서 팀을 만들고 key를 팀에 연결합니다(문서 기준).</li>
+</ul></section>
+<section class="step" id="s7"><header class="step-head"><span class="num">7</span><div><h2>Claude Code 500대 배포<span class="badge-ok">설정 실행 검증</span></h2><p class="lead">PC에는 두 가지를 따로 배포합니다. <strong>전사 공통 설정</strong>(주소·모델·제한)은 managed settings로 고정하고, <strong>개인 key</strong>는 사용자가 OS 보안 저장소에 한 번 저장해 <code>apiKeyHelper</code>가 읽게 합니다.</p></div></header>
+<h3 id="s7-managed">① 전사 공통 설정 — managed settings</h3>
+<p>managed settings는 사용자·프로젝트 설정보다 우선하고 사용자가 덮어쓸 수 없습니다(<a href="https://code.claude.com/docs/en/settings" target="_blank" rel="noopener">Claude Code 설정 문서</a>). 아래 경로의 파일을 MDM으로 배포합니다. <span class="tag">경로는 문서 기준</span></p>
+<div class="table-wrap"><table><thead><tr><th>OS</th><th>파일</th><th>MDM 배포</th></tr></thead><tbody>
+<tr><td>macOS</td><td><code>/Library/Application Support/ClaudeCode/managed-settings.json</code></td><td>Jamf·Intune — 구성 프로필(도메인 <code>com.anthropic.claudecode</code>) 또는 파일 배포</td></tr>
+<tr><td>Windows</td><td><code>C:\Program Files\ClaudeCode\managed-settings.json</code></td><td>Intune — 파일 배포 또는 레지스트리 <code>HKLM\SOFTWARE\Policies\ClaudeCode</code>의 <code>Settings</code> 값</td></tr>
+<tr><td>Linux·WSL</td><td><code>/etc/claude-code/managed-settings.json</code></td><td>구성 관리 도구</td></tr>
+</tbody></table></div>
+<p>내용은 아래와 같습니다. 같은 JSON을 <code>claude --settings</code>로 실제 Claude Code 2.1.331에 적용해 LiteLLM을 거쳐 Databricks 경로로 요청이 나가는 것을 확인했습니다. <code>apiKeyHelper</code>의 값만 OS마다 다릅니다(아래 ②).</p>
+<div class="code"><div class="code-head"><span class="lang">json</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>{
+  "apiKeyHelper": "/usr/local/bin/get-litellm-key",
+  "model": "databricks-claude-opus-5-5",
+  "permissions": { "deny": ["WebSearch"] },
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://&lt;litellm-host&gt;",
+    "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1",
+    "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "32000",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL": "databricks-claude-opus-5-5",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME": "Opus 5.5 (1M context)",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL_DESCRIPTION": "Custom Opus model (1M context)",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL": "databricks-claude-opus-5",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL_NAME": "Opus 5 (1M context)",
+    "ANTHROPIC_DEFAULT_FABLE_MODEL_DESCRIPTION": "Custom Opus model (1M context)",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL": "databricks-claude-sonnet-5-5",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL_NAME": "Sonnet 5.5 (1M context)",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL_DESCRIPTION": "Custom Sonnet model (1M context)",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION": "databricks-claude-sonnet-5",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "Sonnet 5 (1M context)",
+    "ANTHROPIC_CUSTOM_MODEL_OPTION_DESCRIPTION": "Custom Sonnet model (1M context)",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "databricks-claude-haiku-5-5",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL_NAME": "Haiku 5.5 (1M context)",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL_DESCRIPTION": "Custom Haiku model (1M context)"
+  }
+}</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th style="width:36%">키</th><th>설명</th></tr></thead><tbody>
+<tr><td><code>apiKeyHelper</code></td><td>개인 key를 보안 저장소에서 읽는 명령입니다. <code>ANTHROPIC_AUTH_TOKEN</code>을 파일에 넣지 않습니다. 결과는 기본 5분 캐시되고 401을 받으면 다시 실행됩니다.</td></tr>
+<tr><td><code>ANTHROPIC_BASE_URL</code></td><td>LiteLLM 주소입니다. <code>/v1/messages</code>는 붙이지 않습니다.</td></tr>
+<tr><td><code>CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS</code><br><code>permissions.deny</code></td><td>직접 연결 가이드와 같은 값입니다. Databricks에서 beta 헤더·web search 요청이 400을 내는 것을 막습니다.</td></tr>
+<tr><td><code>CLAUDE_CODE_MAX_OUTPUT_TOKENS</code></td><td>응답 한 번의 최대 길이입니다. 실제 Claude Code는 기본으로 Opus 5.5·Sonnet 5.5·Haiku 5.5에 <code>max_tokens: 128000</code>, Opus 5에 <code>64000</code>을 보냈고, 이 값을 주면 <code>32000</code>으로 줄었습니다(실행 확인). 이유는 <a href="#s1-capacity">1단계</a>를 보세요.</td></tr>
+<tr><td><code>ANTHROPIC_DEFAULT_*</code><br><code>ANTHROPIC_CUSTOM_MODEL_OPTION*</code></td><td><code>/model</code> 선택 목록에 모델 5개를 표시합니다. 모델 이름은 <a href="#s5">5단계</a>의 Public Model Name과 같아야 합니다.</td></tr>
+</tbody></table></div>
+<aside class="callout warn"><div class="ico" aria-hidden="true">⚠️</div><div><strong class="ct"><code>CLAUDE_CODE_MAX_OUTPUT_TOKENS</code>는 응답 길이를 줄이는 값입니다</strong><p>매우 긴 응답(대용량 파일을 한 번에 생성하는 경우)은 잘릴 수 있으니 파일럿에서 불만이 나오면 올리세요. 반대로 Databricks의 OTPM이 작은 모델(Haiku 5.5는 기본 20,000)을 주 모델로 쓰게 하려면 그보다 작게 둡니다. 문서 규칙대로라면 <code>max_tokens</code>가 OTPM을 넘는 요청은 즉시 429이기 때문입니다.</p></div></aside>
+<aside class="callout info"><div class="ico" aria-hidden="true">💡</div><div><strong class="ct">PC에 남아 있는 다른 설정은 걷어내세요</strong><p>이미 <code>ANTHROPIC_API_KEY</code>나 <code>CLAUDE_CODE_USE_BEDROCK</code>·<code>_VERTEX</code>·<code>_FOUNDRY</code>가 설정된 PC는 충돌할 수 있습니다(직접 연결 도구도 이 값들을 지웁니다). 배포 뒤 <code>/status</code>에서 실제 base URL과 인증 방식을 확인하세요.</p></div></aside>
+<h3 id="s7-key">② 개인 key — OS 보안 저장소 + <code>apiKeyHelper</code></h3>
+<p>helper는 <strong>key만 출력</strong>하는 작은 스크립트입니다. 사용자가 못 바꾸게 관리자 권한으로 배포하고, 사용자는 받은 key를 <strong>한 번만</strong> 저장합니다.</p>
+<div class="tabs" data-tabs><div class="tablist" role="tablist"><button role="tab" type="button" aria-selected="true">macOS</button><button role="tab" type="button" aria-selected="false">Linux·WSL</button><button role="tab" type="button" aria-selected="false">Windows</button></div>
+<div class="tabpanel" role="tabpanel"><p><strong>helper</strong> — <code>/usr/local/bin/get-litellm-key</code> (root 소유, 0755). managed settings의 <code>apiKeyHelper</code> 값도 이 경로입니다.</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>#!/bin/bash
+exec /usr/bin/security find-generic-password -a "$(id -un)" -s litellm-claude-key -w</code></pre></div>
+<p><strong>사용자가 key를 한 번 저장</strong> — 새 항목의 비밀번호를 두 번 묻습니다. 받은 key를 붙여 넣으세요(화면에 표시되지 않고, 명령줄에 key가 남지 않습니다). 같은 명령을 다시 실행하면 값이 갱신됩니다(<code>-U</code>).</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>security add-generic-password -a "$(id -un)" -s litellm-claude-key -U -w</code></pre></div>
+<p>저장·조회·갱신 명령은 실제 Keychain에서 실행해 확인했습니다.</p></div>
+<div class="tabpanel" role="tabpanel" hidden><p><strong>helper</strong> — <code>/usr/local/bin/get-litellm-key</code> (root 소유, 0755). <code>apiKeyHelper</code> 값도 이 경로입니다.</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>#!/bin/bash
+exec secret-tool lookup service litellm-claude-key</code></pre></div>
+<p><strong>사용자가 key를 한 번 저장</strong> — 비밀번호를 묻는 프롬프트에 받은 key를 붙여 넣습니다. GNOME Keyring(<code>libsecret-tools</code>)이 있는 데스크톱 기준이며, 헤드리스 환경은 다른 비밀 저장소를 쓰세요.</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>secret-tool store --label="LiteLLM key for Claude Code" service litellm-claude-key</code></pre></div>
+<p><span class="tag">문서 기준</span> Linux는 직접 실행하지 못했습니다.</p></div>
+<div class="tabpanel" role="tabpanel" hidden><p><strong>helper</strong> — <code>C:\ProgramData\ClaudeCode\Get-LiteLLMKey.ps1</code>. managed settings의 <code>apiKeyHelper</code>는 이 스크립트를 부르는 명령으로 바꿉니다.</p>
+<div class="code"><div class="code-head"><span class="lang">json</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>{
+  "apiKeyHelper": "powershell -NoProfile -File \"C:\\ProgramData\\ClaudeCode\\Get-LiteLLMKey.ps1\""
+}</code></pre></div>
+<div class="code"><div class="code-head"><span class="lang">powershell</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>$file = Join-Path $env:LOCALAPPDATA 'ClaudeCode\litellm-key.dat'
+$secure = Get-Content -LiteralPath $file | ConvertTo-SecureString
+[System.Net.NetworkCredential]::new('', $secure).Password</code></pre></div>
+<p><strong>사용자가 key를 한 번 저장</strong> — 같은 사용자·같은 PC에서만 복호화되는 DPAPI 형식으로 저장합니다.</p>
+<div class="code"><div class="code-head"><span class="lang">powershell</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>$dir = Join-Path $env:LOCALAPPDATA 'ClaudeCode'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Read-Host 'LiteLLM key' -AsSecureString | ConvertFrom-SecureString | Set-Content -LiteralPath (Join-Path $dir 'litellm-key.dat')</code></pre></div>
+<p><span class="tag">문서 기준</span> Windows는 직접 실행하지 못했습니다. 8단계 파일럿에 Windows PC를 꼭 포함하세요.</p></div></div>
+<h3>③ 배포 순서와 개발자 안내</h3>
+<ol class="steps">
+<li>MDM으로 <code>managed-settings.json</code>과 helper를 먼저 배포합니다(파일럿 그룹부터).</li>
+<li>개발자에게 <a href="#s6">6단계</a>의 key와 아래 세 줄을 안내합니다.</li>
+</ol>
+<div class="done"><div class="done-t">✅ 개발자에게 안내할 것</div><ul><li>받은 key를 위 <strong>저장 명령</strong>으로 한 번 저장합니다 (key는 파일·메신저에 남기지 않기).</li><li><code>claude</code>를 실행해 <code>/status</code>에서 base URL이 <code>https://&lt;litellm-host&gt;</code>인지 확인합니다.</li><li><code>/model</code>에 모델 5개가 보이는지 확인하고, 문제가 있으면 플랫폼 팀에 문의합니다.</li></ul></div>
+<h3>④ 한 줄로 확인</h3>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>claude -p "Reply with exactly: OK" --model databricks-claude-haiku-5-5 --output-format json</code></pre></div>
+<p>결과의 <code>result</code>가 <code>OK</code>이고 <code>modelUsage</code>에 <code>databricks-claude-haiku-5-5</code>가 있으면 됩니다. 같은 요청이 LiteLLM <strong>Logs</strong>에 그 개발자의 key 이름으로 남는지도 봅니다(<a href="#s9">9단계</a>).</p>
+<h3>⑤ 선택 설정</h3>
+<div class="table-wrap"><table><thead><tr><th style="width:34%">설정</th><th>용도</th><th>확인</th></tr></thead><tbody>
+<tr><td><code>CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1</code></td><td>Anthropic으로 나가는 비필수 통신(업데이트 확인 등)을 끕니다. IT가 버전을 직접 배포할 때 씁니다.</td><td>실행 확인 — 이 값으로도 정상 동작</td></tr>
+<tr><td><code>requiredMinimumVersion</code><br><code>requiredMaximumVersion</code></td><td>Claude Code 버전의 하한·상한(2.1.163 이상). 5.5 모델은 Opus 2.1.280·Sonnet 2.1.284·Haiku 2.1.293 이상이 필요합니다.</td><td><span class="tag">문서 기준</span> <code>--settings</code>로는 키가 거부되지 않았지만 <strong>강제되지 않았습니다</strong>. managed 파일로 배포한 뒤 낮은 버전 PC로 확인하세요.</td></tr>
+<tr><td><code>CLAUDE_CODE_API_KEY_HELPER_TTL_MS</code></td><td><code>apiKeyHelper</code> 결과의 캐시 시간(기본 5분)</td><td><span class="tag">문서 기준</span></td></tr>
+<tr><td><code>CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1</code></td><td>LiteLLM의 <code>/v1/models</code>로 모델 목록을 조회합니다.</td><td>요청 발생만 확인(목록 표시는 미확인)</td></tr>
+</tbody></table></div>
+<aside class="callout warn"><div class="ico" aria-hidden="true">⚠️</div><div><strong class="ct">VS Code 확장은 <code>apiKeyHelper</code>만으로는 부족합니다</strong><p>확장은 시작 전에 credential을 읽어서 <code>apiKeyHelper</code>를 쓰지 않습니다. 확장 사용자는 VS Code 설정의 <code>claudeCode.environmentVariables</code>에 <code>ANTHROPIC_BASE_URL</code>과 <code>ANTHROPIC_AUTH_TOKEN</code>(개인 key)을 따로 넣어야 합니다(<a href="https://github.com/junwoojeong100/claude-on-azure-databricks/blob/main/docs/claude-code-databricks.md" target="_blank" rel="noopener">직접 연결 문서 §8</a>). key가 설정 파일에 남으므로 IDE 사용자 정책을 따로 정하세요.</p></div></aside></section>
+<section class="step" id="s8"><header class="step-head"><span class="num">8</span><div><h2>검증과 단계적 확대<span class="badge-ok">서버 확인 실행 검증</span></h2><p class="lead">전체 배포 전에 서버 쪽 동작을 확인하고 <strong>10명 → 50명 → 전체</strong>로 넓힙니다. 문서 기준으로 남겨 둔 항목(쿼터·LB·Windows·MDM)은 여기서 실제로 확인합니다.</p></div></header>
+<h3>① 서버 쪽 스모크 시험 — LB를 거쳐서</h3>
+<p>시험용 key(파일럿 개발자의 key 하나 또는 <a href="#s6">6단계</a>에서 만든 시험 key)와 관리자 key를 환경변수에 둡니다.</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>export LITELLM_URL="https://&lt;litellm-host&gt;"
+read -rs -p "LiteLLM key: " LITELLM_KEY; export LITELLM_KEY; echo
+read -rs -p "LiteLLM admin key: " LITELLM_ADMIN_KEY; export LITELLM_ADMIN_KEY; echo</code></pre></div>
+<p><strong>스트리밍</strong>: 응답이 조금씩 흘러 나와야 합니다. 한 번에 몰려 나오면 LB가 버퍼링하는 것입니다(<a href="#s3">3단계</a>).</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>curl -N -sS "$LITELLM_URL/v1/messages" \
+  -H "Authorization: Bearer $LITELLM_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model":"databricks-claude-haiku-5-5","max_tokens":64,"stream":true,"messages":[{"role":"user","content":"hi"}]}'</code></pre></div>
+<p><code>event: message_start</code>로 시작해 <code>content_block_delta</code>들을 지나 <code>event: message_stop</code>으로 끝나면 정상입니다(LiteLLM 경유 SSE가 <code>ping</code>까지 그대로 전달되는 것을 확인했습니다).</p>
+<p><strong>동시 요청</strong>: 동시 20개씩 40건을 보냅니다. 모두 200이어야 합니다(worker 4개에서 실행 확인).</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>seq 1 40 | xargs -P 20 -I{} curl -s -o /dev/null -w "%{http_code}\n" -X POST "$LITELLM_URL/v1/messages" \
+  -H "Authorization: Bearer $LITELLM_KEY" \
+  -H "anthropic-version: 2023-06-01" \
+  -H "content-type: application/json" \
+  -d '{"model":"databricks-claude-haiku-5-5","max_tokens":16,"messages":[{"role":"user","content":"ping"}]}' | sort | uniq -c</code></pre></div>
+<h3 id="s8-rollout">② 단계적 확대</h3>
+<div class="table-wrap"><table><thead><tr><th>단계</th><th>대상</th><th>기간(예)</th><th>다음으로 가는 기준(예)</th></tr></thead><tbody>
+<tr><td>1</td><td>파일럿 <strong>10명</strong> — macOS·Windows·Linux, 터미널·VS Code 사용자를 모두 포함</td><td>2~3일</td><td>5xx 없음 · 429 1% 미만 · 스트림 끊김 없음 · 모든 OS에서 key 저장·조회 성공</td></tr>
+<tr><td>2</td><td><strong>50명</strong></td><td>1주</td><td>Databricks 쿼터 사용률(peak·p90) 70% 미만 · VM·DB·Redis에 여유</td></tr>
+<tr><td>3</td><td><strong>전체</strong>, 팀 단위로 차례로</td><td>—</td><td>주간 사용량·예산 검토, 기본값(<code>rpm_limit</code>·<code>max_budget</code>) 조정</td></tr>
+</tbody></table></div>
+<p>기준값은 <strong>예시</strong>입니다. 조직의 허용 오류율·응답 시간에 맞게 정하세요.</p>
+<h3 id="s8-metrics">③ 무엇을 보나</h3>
+<p>LiteLLM 지표는 <code>/metrics/</code>(끝의 슬래시 포함, Bearer 인증 필요)에서 나옵니다. <code>/metrics</code>는 <code>/metrics/</code>로 307 이동하므로 <code>curl -L</code>이 필요합니다(실행 확인). Prometheus는 <code>metrics_path: /metrics/</code>와 <code>authorization</code>으로 가져옵니다.</p>
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>curl -sSL "$LITELLM_URL/metrics/" -H "Authorization: Bearer $LITELLM_ADMIN_KEY" \
+  | grep -E '^litellm_(proxy_total_requests|proxy_failed_requests|spend)_metric_total' | head</code></pre></div>
+<div class="table-wrap"><table><thead><tr><th>볼 것</th><th>쿼리 예</th><th>해석·조치</th></tr></thead><tbody>
+<tr><td>오류율</td><td><code>sum(rate(litellm_proxy_failed_requests_metric_total[5m])) / sum(rate(litellm_proxy_total_requests_metric_total[5m]))</code></td><td>1% 미만을 목표로 합니다. 넘으면 아래 429와 5xx를 나눠 봅니다.</td></tr>
+<tr><td>Databricks 429</td><td><code>sum by (requested_model) (rate(litellm_proxy_failed_requests_metric_total{exception_class="Databricks.RateLimitError"}[5m]))</code></td><td>모델별로 봅니다. 오류 메시지의 <code>limit_type</code>(<code>input_tokens_per_minute</code>·<code>output_tokens_per_minute</code>·<code>requests_per_hour</code>)으로 원인을 가르고, 쿼터 상향·workspace 추가·<code>max_tokens</code> 하향 중에서 고릅니다.</td></tr>
+<tr><td>출력 토큰/분</td><td><code>sum by (requested_model) (rate(litellm_output_tokens_metric_total[1m])) * 60</code></td><td>Databricks의 모델별 OTPM과 비교합니다. 70%를 넘으면 상향을 요청합니다. 입력은 <code>litellm_input_tokens_metric_total</code>과 <code>litellm_input_cached_tokens_metric_total</code>을 보되, Databricks는 Claude의 캐시 읽기를 ITPM에서 뺍니다.</td></tr>
+<tr><td>동시 진행 요청</td><td><code>litellm_in_flight_requests</code></td><td><a href="#s3">3단계</a>의 계산값과 비교해 VM·worker 수를 정합니다.</td></tr>
+<tr><td>사용자별 비용</td><td><code>sum by (api_key_alias) (increase(litellm_spend_metric_total[1d]))</code></td><td>예산 조정과 이상 사용 탐지에 씁니다.</td></tr>
+<tr><td>Databricks 쪽</td><td>AI Gateway → 모델 → Metrics → Quota limits</td><td>peak와 p90이 한도의 70% 미만인지 봅니다.</td></tr>
+<tr><td>인프라</td><td>VM CPU·메모리, PostgreSQL 연결 수·CPU, Redis 부하</td><td>여유가 줄면 VM·DB 크기를 먼저 조정합니다.</td></tr>
+</tbody></table></div>
+<ul>
+<li><strong>429가 적어도 느려질 수 있습니다.</strong> Claude Code는 429를 받으면 자동으로 다시 시도합니다(최대 10회, <code>retry-after</code>가 있으면 그만큼 대기 — 문서 기준). 사용자는 오류 대신 <strong>지연</strong>으로 느낍니다. 파일럿 사용자에게 응답이 느린 순간을 물어 지표와 맞춰 보세요.</li>
+<li>지표 라벨에 key 별칭·사용자·<code>client_ip</code> 등이 들어가므로 key 수에 비례해 시계열이 늘어납니다. 파일럿에서 <code>/metrics/</code> 줄 수(<code>| grep -vc '^#'</code>)를 세어 스크레이프 간격과 보존 기간을 정하세요.</li>
+<li>예산·장애 알림은 Admin UI <strong>Settings → Logging &amp; Alerts</strong>에서 Slack으로 켤 수 있습니다(<a href="https://docs.litellm.ai/docs/proxy/prod" target="_blank" rel="noopener">운영 문서</a>, 문서 기준).</li>
+</ul>
+<h3>④ 되돌리기</h3>
+<p>문제가 커지면 managed settings를 이전 파일로 되돌려 주소를 원래대로 바꾸면 PC마다 설정을 고치지 않아도 됩니다. 일부 사용자만 막아야 하면 해당 key를 삭제합니다(<a href="#s6-offboard">6단계</a>). LiteLLM VM과 DB는 그대로 둔 채 다시 시도할 수 있습니다.</p></section>
+<section class="step" id="s9"><header class="step-head"><span class="num">9</span><div><h2>운영</h2><p class="lead">배포 뒤에 반복되는 일입니다. 가장 중요한 것은 <strong>PAT 만료 전 교체</strong>와 <strong>버전을 고정한 업그레이드</strong>입니다.</p></div></header>
+<h3>① 사용량 확인</h3>
+<p>Admin UI 왼쪽 메뉴 <strong>Logs → Request Logs</strong>에는 요청마다 시간·상태·비용·key 별칭·모델이 남습니다. 누가 어떤 모델을 얼마나 썼는지 여기서 확인합니다. 비용은 LiteLLM 단가표 기준 <strong>추정치</strong>이고 Databricks 청구(DBU)와 다를 수 있습니다. 요청 로그는 <code>maximum_spend_logs_retention_period</code>(이 가이드는 30일)가 지나면 삭제됩니다.</p>
+<aside class="callout ok"><div class="ico" aria-hidden="true">✅</div><div><strong class="ct">prompt·응답 본문은 로그에 저장되지 않습니다 (실행 확인)</strong><p>이 가이드의 설정에서는 요청 로그 약 960건의 <code>messages</code>·<code>response</code> 열이 모두 비어 있었습니다. 개발자의 소스 코드가 오가는 게이트웨이이므로 <code>store_prompts_in_spend_logs</code>는 켜지 마세요. <code>set_verbose: false</code>와 <code>LITELLM_LOG=ERROR</code>도 본문이 컨테이너 로그에 남지 않게 하는 설정입니다.</p></div></aside>
+<figure class="media"><a class="zoom" href="assets/img/ui-lite-logs.webp" aria-label="크게 보기: Request Logs 목록에 key 별칭·모델·비용이 보이는 화면"><img src="assets/img/ui-lite-logs.webp" alt="Request Logs 목록. 요청마다 시간, 상태, 비용, 소요 시간, Key Alias(dev-…@contoso.com), 모델이 표시됨" width="2000" height="672" loading="lazy" decoding="async"></a><figcaption><span class="tag">🖼 LiteLLM UI</span>요청별로 key 별칭(<code>dev-&lt;email&gt;</code>)·모델·비용이 남습니다 (모방 서버로 만든 시험 요청)</figcaption></figure>
+<h3 id="s9-rotate">② PAT 교체 — 만료 전에, 무중단으로 <span class="badge-ok">실행 검증</span></h3>
+<p>PAT는 최대 1년이라 <strong>발급 11개월 뒤</strong>에 교체하도록 일정을 등록합니다. 교체는 재시작이 필요 없습니다. credential의 API Key만 바꾸면 <strong>바로 다음 요청부터</strong> 새 토큰으로 나갔습니다(실행 확인). 다른 VM은 DB를 다시 읽는 주기(기본 30초) 안에 따라옵니다.</p>
+<ol class="steps">
+<li>새 PAT를 발급합니다(<a href="#s2">2단계</a> 4번). 이전 PAT는 아직 지우지 않습니다.</li>
+<li>UI <strong>Models + Endpoints → LLM Credentials</strong>에서 <code>Azure Databricks (Claude)</code>를 편집해 API Key를 새 PAT로 저장합니다. 자동화하려면 아래 API를 씁니다.
+<div class="code"><div class="code-head"><span class="lang">bash</span><button class="copy" type="button" aria-label="코드 복사">복사</button></div><pre><code>read -rs -p "new PAT: " NEW_PAT; echo
+export NEW_PAT
+python3 - &lt;&lt;'PY' | curl -sS -X PATCH "$LITELLM_URL/credentials/databricks-claude" \
+  -H "Authorization: Bearer $LITELLM_ADMIN_KEY" -H "Content-Type: application/json" --data-binary @-
+import json, os
+print(json.dumps({
+    "credential_name": "databricks-claude",
+    "credential_info": {"custom_llm_provider": "Databricks"},
+    "credential_values": {"api_key": os.environ["NEW_PAT"]},
+}))
+PY
+echo
+unset NEW_PAT</code></pre></div></li>
+<li><a href="#s5">5단계</a>의 <code>/v1/messages</code> 호출이 성공하는지 확인한 뒤 Databricks에서 이전 PAT를 삭제합니다.</li>
+</ol>
+<h3>③ 업그레이드</h3>
+<ul>
+<li>이미지 태그(운영에서는 다이제스트)를 <strong>고정</strong>하고, 새 버전은 <strong>스테이징에서 먼저</strong> 시험합니다. 시작할 때 DB 스키마가 자동으로 바뀌므로 업그레이드 전 DB 백업(복구 시점)을 확인합니다 (<a href="https://docs.litellm.ai/docs/proxy/upgrade_guide" target="_blank" rel="noopener">LiteLLM Upgrade Guide</a>).</li>
+<li><strong>한 VM씩</strong> 진행합니다. LB에서 뺀 뒤 <code>docker compose pull &amp;&amp; docker compose up -d</code>, <code>/health/liveliness</code>가 응답하면 LB에 되돌리고 다음 VM으로 갑니다.</li>
+<li>업그레이드 뒤에는 <a href="#s5">5단계</a> 호출과 <a href="#s6-limits">6단계 한도 동작</a>을 다시 확인합니다. UI 문구와 <code>tpm_limit</code> 같은 동작은 버전마다 달라질 수 있습니다. 이 가이드의 UI 이름은 1.111.0 기준입니다.</li>
+</ul>
+<h3>④ 비밀과 백업</h3>
+<ul>
+<li><code>LITELLM_MASTER_KEY</code>·<code>LITELLM_SALT_KEY</code>를 Key Vault에 보관합니다. master key는 <a href="https://docs.litellm.ai/docs/proxy/master_key_rotations" target="_blank" rel="noopener">교체 절차</a>가 있고, salt key는 바꾸면 저장된 credential을 UI에서 다시 입력해야 합니다.</li>
+<li>PostgreSQL의 자동 백업·복구 시점 보존 기간을 정하고 <strong>복구 리허설</strong>을 한 번 해 둡니다. DB를 잃으면 key·모델·credential이 모두 사라지고, key는 재발급해 500명에게 다시 전달해야 합니다.</li>
+<li><strong>유출·공급망 사고</strong>가 의심되면 순서는 ① Databricks PAT 폐기·재발급 → ② master key 교체 → ③ 필요 시 개발자 key 일괄 삭제·재발급입니다.</li>
+</ul>
+<h3 id="s9-failure">⑤ 장애가 났을 때</h3>
+<div class="table-wrap"><table><thead><tr><th>상황</th><th>증상</th><th>대응</th></tr></thead><tbody>
+<tr><td>Databricks 쿼터 초과</td><td>429, 메시지에 <code>DatabricksException</code>·<code>limit_type</code></td><td>쿼터 사용률 확인 → 상향 요청·workspace 추가·<code>max_tokens</code> 하향 (<a href="#s1-capacity">1단계</a>)</td></tr>
+<tr><td>Databricks 일시 용량 부족</td><td>503</td><td>쿼터와 무관한 일시 현상입니다(Databricks 문서). 재시도로 지나가는지 보고, 길어지면 Databricks 계정팀에 문의합니다.</td></tr>
+<tr><td>Databricks PAT 만료·폐기</td><td>401, <code>authentication_error</code>, 메시지에 <code>DatabricksException</code></td><td>개인 key 문제가 아닙니다. PAT를 교체합니다(②).</td></tr>
+<tr><td>Redis 장애</td><td>요청은 계속 성공(실행 확인)</td><td>한도·차단이 VM·worker별로 따로 동작합니다. 차단 반영이 최대 60초 늦어질 수 있으니 Redis를 복구합니다.</td></tr>
+<tr><td>PostgreSQL 장애</td><td>새 key 검증 실패. 이미 캐시된 key는 캐시 시간(60초) 동안만 통과(소스 기준)</td><td>영역 중복 HA의 장애 조치를 기다립니다. 가용성을 우선한다면 <code>allow_requests_on_db_unavailable</code>(<a href="#s4">4단계</a> 주의 참고)</td></tr>
+<tr><td>LiteLLM VM 1대 장애</td><td>LB가 해당 VM을 제외</td><td>VM을 복구하고 LB 상태 확인이 통과하면 되돌립니다. 나머지 VM이 처리할 수 있는 용량인지 8단계 지표로 봅니다.</td></tr>
+</tbody></table></div>
+<div class="done"><div class="done-t">✅ 정기 점검 (월 1회)</div><ul><li>Databricks PAT 만료일까지 남은 기간 · 쿼터 사용률(peak·p90)</li><li>key별 예산 대비 사용량, 기본값(<code>rpm_limit</code>·<code>max_budget</code>) 조정 필요 여부</li><li>LiteLLM·Claude Code 버전과 보안 공지(<a href="https://docs.litellm.ai/docs/proxy/docker_image_security" target="_blank" rel="noopener">이미지 서명 검증</a> 포함)</li><li>퇴사자 key 삭제 누락 여부</li></ul></div></section>
+<section class="step" id="s10"><header class="step-head"><span class="num">?</span><div><h2>문제 해결</h2><p class="lead">증상별로 먼저 확인할 것입니다. <strong>실행 확인</strong> 표시가 있는 항목은 이 가이드 환경에서 재현해 확인했습니다.</p></div></header>
+<div class="table-wrap"><table><thead><tr><th>증상</th><th>원인과 조치</th></tr></thead><tbody>
+<tr><td>Add Credential에서 <code>API Key</code>가 필수라고 함</td><td>UI는 API Key 없는 credential을 만들 수 없습니다(실행 확인). 서비스 주체 PAT를 넣으세요(<a href="#s1-auth">1단계</a>).</td></tr>
+<tr><td>Add Model에서 <code>Environment variable references are not permitted</code> (400)</td><td>모델 단위로 <code>os.environ/…</code>를 쓰면 Test Connect가 거절합니다(실행 확인). 모델에 쓰지 말고 credential에 토큰 값을 넣으세요.</td></tr>
+<tr><td><code>/v1/models</code>에 <code>databricks/databricks-claude-…</code>처럼 접두사가 붙어 있음</td><td>Add Model에서 <strong>Public Model Name</strong>의 <code>databricks/</code>를 지우지 않은 것입니다(기본값이 접두사 포함, 실행 확인). 모델을 삭제하고 이름을 고쳐 다시 추가하세요.</td></tr>
+<tr><td>Test Connect는 성공하는데 Claude Code는 실패</td><td>Test Connect는 chat/completions 경로를 씁니다(실행 확인). <a href="#s5">5단계</a>의 <code>/v1/messages</code> 호출로 따로 확인하고, Claude Code의 모델 이름이 Public Model Name과 같은지 봅니다.</td></tr>
+<tr><td>Claude Code가 <code>There's an issue with the selected model</code></td><td>모델 이름이 <code>/v1/models</code>에 없거나 Claude Code가 오래됐습니다. Opus 5.5는 2.1.280, Sonnet 5.5는 2.1.284, Haiku 5.5는 2.1.293 이상이 필요합니다. <code>--output-format json</code> 결과의 <code>modelUsage</code>에서 <code>contextWindow</code>가 200000이면 2.1.293 이상으로 올리고 완전히 재시작하세요.</td></tr>
+<tr><td><code>401</code>, 메시지에 <code>DatabricksException</code></td><td>개인 key가 아니라 <strong>Databricks PAT</strong> 문제입니다(실행 확인). 만료·폐기를 확인하고 <a href="#s9-rotate">PAT를 교체</a>하세요.</td></tr>
+<tr><td><code>401</code>, 메시지에 <code>DatabricksException</code>이 없음</td><td>개인 key가 삭제·차단됐거나 틀립니다(실행 확인). <code>get-litellm-key</code>를 직접 실행해 key만 출력되는지, Keychain·자격 증명에 저장돼 있는지 봅니다.</td></tr>
+<tr><td><code>403</code> <code>key_model_access_denied</code></td><td>key의 허용 모델 목록에 그 모델이 없습니다(실행 확인). key의 Models를 고치거나 기본값을 확인하세요.</td></tr>
+<tr><td><code>429</code> + <code>retry-after: 60</code></td><td>그 key의 분당 한도(<code>rpm_limit</code>)를 넘었습니다(실행 확인). 폭주하는 스크립트가 있는지 봅니다.</td></tr>
+<tr><td><code>429</code> + <code>DatabricksException</code></td><td>Databricks 쿼터입니다(실행 확인: <code>retry-after</code> 없음). <code>limit_type</code>을 보고 <a href="#s1-capacity">1단계</a> 대응을 고릅니다.</td></tr>
+<tr><td><code>422</code> <code>budget_exceeded</code></td><td>key의 예산을 넘었습니다(실행 확인). 예산을 올리거나 갱신 주기를 기다립니다.</td></tr>
+<tr><td>UI에서 만든 모델이 다른 VM에서 안 보임</td><td>다른 VM은 DB를 주기적으로(기본 30초) 읽습니다. 두 VM의 <code>DATABASE_URL</code>이 같은지, <code>store_model_in_db: true</code>인지 봅니다.</td></tr>
+<tr><td>credential을 읽지 못함 (<code>LITELLM_SALT_KEY</code>를 바꾼 뒤)</td><td>저장된 PAT를 복호화하지 못합니다. 원래 salt key로 되돌리거나 UI에서 credential을 다시 입력하세요.</td></tr>
+<tr><td>처리량이 갑자기 떨어지고 지연이 커짐</td><td>서버에 <code>DATABRICKS_CLIENT_ID</code>·<code>DATABRICKS_CLIENT_SECRET</code>이 남아 있으면 PAT 모델도 요청마다 OIDC 토큰을 받습니다(실행 확인). 지우고 재시작하세요(<a href="#s1-auth">1단계</a>).</td></tr>
+<tr><td><code>/metrics</code>가 401 또는 307</td><td>Bearer 인증이 필요하고 <code>/metrics/</code>로 이동합니다(실행 확인). <code>curl -sSL "…/metrics/" -H "Authorization: Bearer …"</code>를 쓰세요.</td></tr>
+<tr><td>응답이 한꺼번에 오거나 중간에 끊김, 502·504</td><td>LB의 버퍼링·시간 초과·WAF 본문 검사입니다(<a href="#s3">3단계</a>). 502가 간헐적이면 <code>--keepalive_timeout</code>과 LB 연결 유지 시간을 비교합니다. <span class="tag">문서 기준</span></td></tr>
+<tr><td>컨테이너가 시작하자마자 <code>permission denied</code></td><td>이미지가 비루트(UID 65532)로 실행됩니다. <code>config.yaml</code>을 <code>chmod 0644</code>로 읽을 수 있게 하세요. <span class="tag">문서 기준</span></td></tr>
+<tr><td><code>too many connections</code> (PostgreSQL)</td><td><code>database_connection_pool_limit</code> × worker 수 × VM 수가 <code>max_connections</code>을 넘었습니다(<a href="#s4">4단계</a>).</td></tr>
+<tr><td>VS Code 확장만 로그인을 요구함</td><td>확장은 <code>apiKeyHelper</code>를 쓰지 않습니다. <code>claudeCode.environmentVariables</code>에 주소와 key를 넣으세요(<a href="#s7">7단계</a>).</td></tr>
+<tr><td><code>PERMISSION_DENIED … Unity Gateway</code></td><td>workspace가 Unity Gateway를 강제합니다. 모델을 <code>system.ai.claude-*</code> 이름으로 연결하세요(<a href="#s2-unity">2단계</a>).</td></tr>
+</tbody></table></div></section>
+</main>
+</div>
+<footer class="foot">
+<div class="card">
+  <h3>이 가이드는 실제로 실행해서 만들었습니다</h3>
+  <p>LiteLLM·PostgreSQL·Redis·Claude Code는 실제로 실행했고, Azure Databricks는 같은 경로·헤더로 응답하는 모방 서버로 대신했습니다. 화면의 key·토큰은 시험용 값이며, 실제 workspace와 비밀은 쓰지 않았습니다.</p>
+  <div class="table-wrap"><table><thead><tr><th>항목</th><th>실습 환경</th></tr></thead><tbody>
+  <tr><td>실행일</td><td>2026-12-16</td></tr>
+  <tr><td>LiteLLM</td><td>1.111.0 (pip 패키지, Python 3.12) · 라이선스 키 없음</td></tr>
+  <tr><td>데이터베이스·Redis</td><td>PostgreSQL 16.2 · Redis 6.2 (로컬)</td></tr>
+  <tr><td>Claude Code</td><td>2.1.331</td></tr>
+  <tr><td>Azure Databricks</td><td>모방 서버 (실제 workspace 아님)</td></tr>
+  <tr><td>화면 캡처</td><td>Microsoft Edge(headless)로 Admin UI를 캡처</td></tr>
+  <tr><td>실행하지 못한 것</td><td>Docker 이미지·Compose · Azure LB·WAF · Redis TLS · MDM 배포 · Windows·Linux 보안 저장소 · 실제 Databricks 쿼터와 PAT 발급</td></tr>
+  </tbody></table></div>
+  <h3>원문 문서</h3>
+  <ul>
+    <li><a href="https://learn.microsoft.com/azure/databricks/machine-learning/foundation-model-apis/limits" target="_blank" rel="noopener">Foundation Model APIs limits and quotas</a> · <a href="https://learn.microsoft.com/azure/databricks/dev-tools/auth/pat" target="_blank" rel="noopener">Databricks PAT</a> · <a href="https://learn.microsoft.com/azure/databricks/dev-tools/cli/reference/token-management-commands" target="_blank" rel="noopener">token-management CLI</a> · <a href="https://learn.microsoft.com/azure/databricks/machine-learning/model-serving/query-anthropic-messages" target="_blank" rel="noopener">Anthropic Messages API</a></li>
+    <li><a href="https://docs.litellm.ai/docs/proxy/prod" target="_blank" rel="noopener">LiteLLM Production Best Practices</a> · <a href="https://docs.litellm.ai/docs/enterprise" target="_blank" rel="noopener">LiteLLM Enterprise</a> · <a href="https://docs.litellm.ai/docs/proxy/upgrade_guide" target="_blank" rel="noopener">Upgrade Guide</a> · <a href="https://docs.litellm.ai/docs/providers/databricks" target="_blank" rel="noopener">Databricks provider</a></li>
+    <li><a href="https://code.claude.com/docs/en/llm-gateway-connect" target="_blank" rel="noopener">Claude Code LLM gateway 연결</a> · <a href="https://code.claude.com/docs/en/settings" target="_blank" rel="noopener">설정(managed settings)</a> · <a href="https://code.claude.com/docs/en/costs" target="_blank" rel="noopener">비용·rate limit 권장</a> · <a href="https://code.claude.com/docs/en/model-config" target="_blank" rel="noopener">모델 설정</a></li>
+    <li><a href="https://github.com/junwoojeong100/claude-on-azure-databricks/blob/main/docs/existing-litellm-databricks.md" target="_blank" rel="noopener">기존 LiteLLM을 통해 Claude Code를 Azure Databricks에 연결하기</a> · <a href="https://github.com/junwoojeong100/claude-on-azure-databricks/blob/main/docs/claude-code-databricks.md" target="_blank" rel="noopener">직접 연결</a></li>
+  </ul>
+  <div class="next"><a class="btn ghost" href="databricks-litellm.html">◂ 기존 LiteLLM 가이드</a><a class="btn ghost" href="index.html">가이드 목록</a><a class="btn ghost" href="https://github.com/junwoojeong100/claude-on-azure-databricks" target="_blank" rel="noopener">GitHub 리포 ↗</a></div>
+</div>
+</footer>
+<script>
+(() => {
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  // copy buttons
+  $$('.code').forEach((box) => {
+    const btn = box.querySelector('.copy'); if (!btn) return;
+    btn.addEventListener('click', async () => {
+      const text = box.querySelector('code').innerText.replace(/\u00a0/g, ' ');
+      try { await navigator.clipboard.writeText(text); } catch (e) {
+        const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+      }
+      btn.textContent = '복사됨 ✓'; btn.classList.add('ok');
+      setTimeout(() => { btn.textContent = '복사'; btn.classList.remove('ok'); }, 1600);
+    });
+  });
+  // tabs
+  $$('[data-tabs]').forEach((t) => {
+    const tabs = $$('[role=tab]', t), panels = $$('[role=tabpanel]', t);
+    tabs.forEach((tab, i) => tab.addEventListener('click', () => {
+      tabs.forEach((x, j) => x.setAttribute('aria-selected', j === i ? 'true' : 'false'));
+      panels.forEach((p, j) => { p.hidden = j !== i; });
+    }));
+  });
+  // lightbox
+  const lb = document.createElement('div'); lb.id = 'lb'; lb.innerHTML = '<img alt="">'; document.body.appendChild(lb);
+  const close = () => lb.classList.remove('on');
+  $$('a.zoom').forEach((a) => a.addEventListener('click', (ev) => { ev.preventDefault(); lb.querySelector('img').src = a.href; lb.querySelector('img').alt = a.querySelector('img').alt; lb.classList.add('on'); }));
+  lb.addEventListener('click', close); addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+  // toc highlight + progress bar
+  const links = $$('.toc a[href^="#"]'); const secs = links.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  const bar = document.querySelector('.progress');
+  const onScroll = () => {
+    const h = document.documentElement; bar.style.width = (h.scrollTop / (h.scrollHeight - h.clientHeight) * 100) + '%';
+    let cur = secs[0]; secs.forEach((s) => { if (s.getBoundingClientRect().top < innerHeight * 0.35) cur = s; });
+    links.forEach((a) => a.classList.toggle('on', cur && a.getAttribute('href') === '#' + cur.id));
+  };
+  addEventListener('scroll', onScroll, { passive: true }); onScroll();
+})();
+</script>
+</body>
+</html>

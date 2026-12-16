@@ -1,6 +1,10 @@
+import ast
 import html
+import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
@@ -10,7 +14,8 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "docs" / "guide"
 SITE_URL = "https://junwoojeong100.github.io/claude-on-azure-databricks/"
-PAGES = ("index.html", "databricks-direct.html", "databricks-litellm.html")
+SCALE = "databricks-litellm-scale.html"
+PAGES = ("index.html", "databricks-direct.html", "databricks-litellm.html", SCALE)
 EXTERNAL = ("http://", "https://", "mailto:", "data:")
 # Documented, public Azure Databricks resource (application) ID used for OAuth scopes.
 PUBLIC_GUIDS = {
@@ -86,6 +91,26 @@ def code_blocks(section: str) -> list[str]:
     return [
         html.unescape(re.sub(r"<[^>]+>", "", block))
         for block in re.findall(r"<pre><code>(.*?)</code></pre>", section, re.DOTALL)
+    ]
+
+
+def scale_text() -> str:
+    return (SITE / SCALE).read_text(encoding="utf-8")
+
+
+def scale_section(start: str, end: str) -> str:
+    text = scale_text()
+    return text[text.index(start) : text.index(end)]
+
+
+def scale_code_blocks() -> list[tuple[str, str]]:
+    return [
+        (language, html.unescape(re.sub(r"<[^>]+>", "", block)))
+        for language, block in re.findall(
+            r'<span class="lang">(\w+)</span>.*?<pre><code>(.*?)</code></pre>',
+            scale_text(),
+            re.DOTALL,
+        )
     ]
 
 
@@ -181,6 +206,93 @@ class GuidePagesTests(unittest.TestCase):
         self.assertIn("/model/delete", existing)
         self.assertNotIn("docker rm", existing)
         self.assertNotIn("az group delete", existing)
+
+    def test_scale_guide_is_linked_from_every_entry_point(self) -> None:
+        references = {reference for _, _, reference in parse("index.html").refs}
+        self.assertIn(SCALE, references)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(SITE_URL + SCALE, readme)
+
+    def test_scale_guide_walks_through_the_ui_connection(self) -> None:
+        ids = parse(SCALE).ids
+        for step in range(11):
+            with self.subTest(step=step):
+                self.assertIn(f"s{step}", ids)
+        ui = scale_section('id="s5"', 'id="s6"')
+        labels = (
+            "LLM Credentials",
+            "Add Credential",
+            "Add Model",
+            "Public Model Name",
+            "Existing Credentials",
+            "Test Connect",
+            "/v1/messages",
+        )
+        positions = [ui.index(label) for label in labels]
+        self.assertEqual(positions, sorted(positions))
+        for screenshot in ("credential", "credentials", "add-model", "test-connect", "models"):
+            with self.subTest(screenshot=screenshot):
+                self.assertIn(f"assets/img/ui-lite-{screenshot}.webp", ui)
+
+    @unittest.skipUnless(shutil.which("bash"), "bash is required")
+    def test_scale_guide_code_blocks_are_valid(self) -> None:
+        blocks = scale_code_blocks()
+        self.assertTrue({"bash", "json", "python", "yaml"} <= {lang for lang, _ in blocks})
+        for index, (language, code) in enumerate(blocks, start=1):
+            with self.subTest(block=index, language=language):
+                if language == "json":
+                    json.loads(code)
+                elif language == "python":
+                    ast.parse(code)
+                elif language == "bash":
+                    result = subprocess.run(
+                        ["bash", "-n"], input=code, text=True, capture_output=True, check=False
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_scale_guide_server_config_is_pinned_and_keeps_secrets_in_the_environment(self) -> None:
+        yaml_blocks = [code for language, code in scale_code_blocks() if language == "yaml"]
+        config = next(code for code in yaml_blocks if "general_settings:" in code)
+        for required in (
+            "master_key: os.environ/LITELLM_MASTER_KEY",
+            "database_url: os.environ/DATABASE_URL",
+            "store_model_in_db: true",
+            "coordination_redis:",
+            "default_key_generate_params:",
+            "num_retries: 0",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, config)
+        self.assertNotIn("allow_requests_on_db_unavailable: true", config)
+        compose = next(code for code in yaml_blocks if "services:" in code)
+        self.assertRegex(compose, r"image: ghcr\.io/berriai/litellm:v\d+\.\d+\.\d+\s")
+        self.assertNotIn("main-stable", compose)
+
+    def test_scale_guide_settings_reuse_the_multi_model_picker(self) -> None:
+        spec = importlib.util.spec_from_file_location(
+            "configure_claude_code", ROOT / "scripts" / "configure_claude_code.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        settings = json.loads(
+            next(
+                code
+                for language, code in scale_code_blocks()
+                if language == "json" and "ANTHROPIC_BASE_URL" in code
+            )
+        )
+        env = settings["env"]
+        for key, value in module.MODEL_ENV.items():
+            with self.subTest(key=key):
+                self.assertEqual(env.get(key), value)
+        self.assertIn("apiKeyHelper", settings)
+        self.assertNotIn("ANTHROPIC_AUTH_TOKEN", env)
+        self.assertIn("CLAUDE_CODE_MAX_OUTPUT_TOKENS", env)
+
+    def test_scale_guide_key_script_never_overwrites_the_issued_keys_file(self) -> None:
+        script = next(code for language, code in scale_code_blocks() if language == "python")
+        self.assertIn("os.O_EXCL", script)
+        self.assertIn("0o600", script)
 
     def test_local_references_and_anchors_resolve(self) -> None:
         checked = 0
