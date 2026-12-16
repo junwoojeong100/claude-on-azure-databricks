@@ -34,6 +34,7 @@ OpenAI Responses API를 변환합니다.
 | 직접 연결 | 개인 PC의 Claude Code에서 Databricks를 바로 호출 | [Databricks 직접 연결](docs/claude-code-databricks.md) |
 | 새 LiteLLM | 개인 PC에 LiteLLM을 처음 설치해 Databricks를 호출 | [LiteLLM 설치부터 연결](https://junwoojeong100.github.io/claude-on-azure-databricks/databricks-litellm.html#s1) |
 | 기존 gateway | 조직의 LiteLLM 서버를 통해 Databricks를 호출 | [기존 LiteLLM에서 Databricks 연결](docs/existing-litellm-databricks.md) |
+| 대규모 gateway | 개발자 500명 이상이 별도 VM의 LiteLLM을 거쳐 Databricks를 호출하고, 모델 연결은 LiteLLM Admin UI에서 설정 | [LiteLLM 대규모 배포(500명+)](https://junwoojeong100.github.io/claude-on-azure-databricks/databricks-litellm-scale.html) |
 | 기능 검토 | Databricks 연결 시 유지되거나 제한되는 Claude Code 기능 확인 | [Claude Code 기능 커버리지](docs/claude-code-databricks-feature-coverage.md) |
 
 ### Microsoft Foundry GPT-5.6
